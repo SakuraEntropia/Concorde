@@ -1,4 +1,4 @@
-# Loopin Dataset V1.0
+# Dataset V1.0
 
 Concorde can use this symbolic music corpus to test MIDI import, motif extraction and part completion. The dataset contains no explicit annotations for imitation, inversion or locked voices. Those constraints need separate evaluation.
 
