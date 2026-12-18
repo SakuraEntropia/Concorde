@@ -1,0 +1,62 @@
+{
+  "id": "G0036@0+19.00833",
+  "features": {
+    "roles": {
+      "drums": {
+        "events": 14,
+        "attacks": 14,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 13,
+        "densityPerQN": 2.946077,
+        "attacksPer4QN": [
+          14,
+          0
+        ],
+        "occupiedRatio": 0.335819,
+        "meanActive": 0.396318,
+        "maxActive": 2,
+        "meanVelocity": 64.571429,
+        "meanIOIQN": 0.24809,
+        "gridPhaseCounts": [
+          6,
+          2,
+          4,
+          2
+        ],
+        "meanAbsGridDeviationQN": 0.053572,
+        "drumKeys": {
+          "36": 2,
+          "38": 5,
+          "40": 2,
+          "43": 2,
+          "44": 1,
+          "48": 2
+        }
+      }
+    },
+    "harmony": null,
+    "pair": null
+  },
+  "report": {
+    "verdict": "pass",
+    "checks": [
+      {
+        "id": "SYS-001",
+        "severity": "hard",
+        "expected": "valid normalized event spans and MIDI fields",
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "TASK-001",
+        "severity": "hard",
+        "expected": {
+          "requiredAttackRole": "drums"
+        },
+        "status": "pass",
+        "evidence": []
+      }
+    ]
+  }
+}

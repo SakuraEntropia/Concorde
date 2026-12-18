@@ -1,0 +1,46 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "generate",
+  "revision": "73f17ffcfdb893b5324696ffe0bc7fd5e99ce6c8788861792cb1b0f1fb8ab3e6",
+  "context": {
+    "task": "drum_groove",
+    "lengthQN": 16,
+    "tempoQN_BPM": [
+      [
+        0,
+        125
+      ]
+    ],
+    "style": "funk/fast",
+    "eventColumns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "tieBits": "1 carry-in, 2 carry-out",
+    "visible": {}
+  },
+  "target": {
+    "generate": [
+      "drums"
+    ],
+    "preserve": [],
+    "policy": {},
+    "required": "At least one attack per generated role"
+  },
+  "response": {
+    "format": "JSON object keyed by generated role",
+    "eventColumns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "constraints": "Use unique IDs, MIDI integers, positive durations and local QN positions. No prose."
+  }
+}

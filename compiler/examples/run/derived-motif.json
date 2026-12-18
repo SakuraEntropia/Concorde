@@ -1,0 +1,134 @@
+{
+  "id": "P022@291.775+64",
+  "provenance": "Only upper attacks are observed. The lower voice and lock are synthetic.",
+  "input": {
+    "lengthQN": 17,
+    "upper": [
+      [
+        "lead-1",
+        0,
+        0.25,
+        72,
+        104,
+        0
+      ],
+      [
+        "lead-2",
+        0.25,
+        0.4979175,
+        74,
+        118,
+        0
+      ]
+    ],
+    "lower": [
+      [
+        "answer0",
+        1,
+        0.25,
+        65,
+        80,
+        0
+      ],
+      [
+        "answer1",
+        1.25,
+        0.4979175,
+        67,
+        80,
+        0
+      ]
+    ],
+    "motif": {
+      "kind": "invert",
+      "first": 65,
+      "count": 2,
+      "delayQN": 1,
+      "keepDuration": true
+    }
+  },
+  "inverted": {
+    "schema": "concorde.mrc/0.1",
+    "revision": "8283195487fb39078a9f1934482911a7d66c2aea649210ed664324773bc430c1",
+    "verdict": "pass",
+    "checks": [
+      {
+        "id": "MOT-003",
+        "severity": "hard",
+        "expected": {
+          "kind": "invert",
+          "first": 65,
+          "count": 2,
+          "delayQN": 1,
+          "keepDuration": true
+        },
+        "status": "pass",
+        "evidence": []
+      }
+    ],
+    "patch": [
+      {
+        "id": "answer1",
+        "field": "pitch",
+        "before": 67,
+        "after": 63,
+        "source": "MOT-003"
+      }
+    ],
+    "anchorQN": null,
+    "facts": {
+      "vertical": [],
+      "transitions": []
+    },
+    "columns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "lower": [
+      [
+        "answer0",
+        1,
+        0.25,
+        65,
+        80,
+        0
+      ],
+      [
+        "answer1",
+        1.25,
+        0.4979175,
+        63,
+        80,
+        0
+      ]
+    ]
+  },
+  "conflict": {
+    "schema": "concorde.mrc/0.1",
+    "revision": "64fa6d537d2b85dee0c74c2233390523f78e8cfe418dadf1003fd7f199d82459",
+    "verdict": "fail",
+    "checks": [
+      {
+        "id": "SYS-003",
+        "severity": "hard",
+        "expected": {
+          "pitch": 67,
+          "source": "manual pitch lock"
+        },
+        "status": "fail",
+        "evidence": [
+          {
+            "id": "answer1",
+            "pitch": 63,
+            "source": "MOT-003"
+          }
+        ]
+      }
+    ],
+    "patch": []
+  }
+}

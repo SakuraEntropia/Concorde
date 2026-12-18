@@ -1,0 +1,67 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "review",
+  "task": "melody_to_keys",
+  "revision": "c6d17d811ad18800c36069f29076dc2a02250fcf38a73f57cf68c20367905ee0",
+  "observed": {
+    "keys": {
+      "attacks": 30,
+      "densityPerQN": 1.875,
+      "attacksPer4QN": [
+        4,
+        11,
+        10,
+        5
+      ],
+      "meanVelocity": 91.733333,
+      "maxActive": 5,
+      "range": [
+        40,
+        70
+      ],
+      "gridPhaseCounts": [
+        21,
+        0,
+        9,
+        0
+      ]
+    }
+  },
+  "verdict": "pass",
+  "policy": {
+    "clearance": {
+      "min": 1,
+      "severity": "soft"
+    }
+  },
+  "diagnostics": [
+    {
+      "id": "SYS-001",
+      "severity": "hard",
+      "expected": "valid normalized event spans and MIDI fields",
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TASK-001",
+      "severity": "hard",
+      "expected": {
+        "requiredAttackRole": "keys"
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TEX-001",
+      "severity": "soft",
+      "expected": {
+        "minLeadMinusKeys": 1
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    }
+  ]
+}

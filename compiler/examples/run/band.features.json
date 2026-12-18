@@ -1,0 +1,276 @@
+{
+  "id": "S008@0+64",
+  "features": {
+    "roles": {
+      "drums": {
+        "events": 50,
+        "attacks": 50,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 25,
+        "densityPerQN": 3.125,
+        "attacksPer4QN": [
+          2,
+          4,
+          20,
+          24
+        ],
+        "occupiedRatio": 0.622395,
+        "meanActive": 0.947914,
+        "maxActive": 5,
+        "meanVelocity": 74.68,
+        "meanIOIQN": 0.65625,
+        "gridPhaseCounts": [
+          37,
+          2,
+          10,
+          1
+        ],
+        "meanAbsGridDeviationQN": 0,
+        "drumKeys": {
+          "36": 4,
+          "37": 12,
+          "38": 9,
+          "44": 16,
+          "49": 1,
+          "81": 8
+        }
+      },
+      "keys": {
+        "events": 70,
+        "attacks": 70,
+        "tieIn": 0,
+        "tieOut": 3,
+        "distinctOnsets": 41,
+        "densityPerQN": 4.375,
+        "attacksPer4QN": [
+          0,
+          0,
+          34,
+          36
+        ],
+        "occupiedRatio": 0.5,
+        "meanActive": 3.651043,
+        "maxActive": 12,
+        "meanVelocity": 102.585714,
+        "meanIOIQN": 0.188542,
+        "gridPhaseCounts": [
+          39,
+          0,
+          27,
+          4
+        ],
+        "meanAbsGridDeviationQN": 0.011667,
+        "range": [
+          38,
+          78
+        ],
+        "maxVerticalSpan": 40,
+        "shape": "simultaneous-attacks",
+        "firstHighestAttack": {
+          "id": "keys-21",
+          "pitch": 78,
+          "atQN": 9.5166675
+        },
+        "line": null
+      },
+      "bass": {
+        "events": 3,
+        "attacks": 3,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 3,
+        "densityPerQN": 0.1875,
+        "attacksPer4QN": [
+          0,
+          0,
+          2,
+          1
+        ],
+        "occupiedRatio": 0.495833,
+        "meanActive": 0.499479,
+        "maxActive": 2,
+        "meanVelocity": 86.333333,
+        "meanIOIQN": 2,
+        "gridPhaseCounts": [
+          2,
+          0,
+          1,
+          0
+        ],
+        "meanAbsGridDeviationQN": 0.008333,
+        "range": [
+          50,
+          57
+        ],
+        "maxVerticalSpan": 7,
+        "shape": "overlapping",
+        "firstHighestAttack": {
+          "id": "bass-2",
+          "pitch": 57,
+          "atQN": 11.525
+        },
+        "line": {
+          "intervals": [
+            7,
+            -7
+          ],
+          "contour": [
+            1,
+            -1
+          ],
+          "directionChanges": 1,
+          "first": 50,
+          "last": 50,
+          "stepRatio": 0,
+          "repeatRatio": 0,
+          "leapRatio": 1,
+          "maxInterval": 7,
+          "leapRecovery": 0,
+          "repeatedIntervalTriples": []
+        }
+      },
+      "guitar": {
+        "events": 10,
+        "attacks": 10,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 10,
+        "densityPerQN": 0.625,
+        "attacksPer4QN": [
+          0,
+          0,
+          5,
+          5
+        ],
+        "occupiedRatio": 0.255729,
+        "meanActive": 0.458854,
+        "maxActive": 5,
+        "meanVelocity": 64.6,
+        "meanIOIQN": 0.834259,
+        "gridPhaseCounts": [
+          3,
+          2,
+          5,
+          0
+        ],
+        "meanAbsGridDeviationQN": 0.04,
+        "range": [
+          45,
+          69
+        ],
+        "maxVerticalSpan": 24,
+        "shape": "overlapping",
+        "firstHighestAttack": {
+          "id": "guitar-5",
+          "pitch": 69,
+          "atQN": 8.55
+        },
+        "line": {
+          "intervals": [
+            9,
+            8,
+            4,
+            3,
+            -7,
+            4,
+            3,
+            -3,
+            -4
+          ],
+          "contour": [
+            1,
+            1,
+            1,
+            1,
+            -1,
+            1,
+            1,
+            -1,
+            -1
+          ],
+          "directionChanges": 3,
+          "first": 45,
+          "last": 62,
+          "stepRatio": 0,
+          "repeatRatio": 0,
+          "leapRatio": 1,
+          "maxInterval": 9,
+          "leapRecovery": 0,
+          "repeatedIntervalTriples": []
+        }
+      },
+      "other": {
+        "events": 5,
+        "attacks": 5,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 4,
+        "densityPerQN": 0.3125,
+        "attacksPer4QN": [
+          0,
+          0,
+          5,
+          0
+        ],
+        "occupiedRatio": 0.492188,
+        "meanActive": 2.447917,
+        "maxActive": 5,
+        "meanVelocity": 64,
+        "meanIOIQN": 0.011111,
+        "gridPhaseCounts": [
+          5,
+          0,
+          0,
+          0
+        ],
+        "meanAbsGridDeviationQN": 0.035,
+        "range": [
+          50,
+          66
+        ],
+        "maxVerticalSpan": 16,
+        "shape": "simultaneous-attacks",
+        "firstHighestAttack": {
+          "id": "other-1",
+          "pitch": 66,
+          "atQN": 8.0166675
+        },
+        "line": null
+      }
+    },
+    "harmony": null,
+    "bassNearKickRatio": 0.666667,
+    "pair": null
+  },
+  "report": {
+    "verdict": "pass",
+    "checks": [
+      {
+        "id": "SYS-001",
+        "severity": "hard",
+        "expected": "valid normalized event spans and MIDI fields",
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "TASK-001",
+        "severity": "hard",
+        "expected": {
+          "requiredAttackRole": "bass"
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "TASK-001",
+        "severity": "hard",
+        "expected": {
+          "requiredAttackRole": "drums"
+        },
+        "status": "pass",
+        "evidence": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "review",
+  "task": "band_infill",
+  "revision": "cefeb2578bfc18a72457c434f1c3add38a08e98c911dc741e61a6cca1cdfa2c9",
+  "observed": {
+    "bass": {
+      "attacks": 3,
+      "densityPerQN": 0.1875,
+      "attacksPer4QN": [
+        0,
+        0,
+        2,
+        1
+      ],
+      "meanVelocity": 86.333333,
+      "maxActive": 2,
+      "range": [
+        50,
+        57
+      ],
+      "gridPhaseCounts": [
+        2,
+        0,
+        1,
+        0
+      ]
+    },
+    "drums": {
+      "attacks": 50,
+      "densityPerQN": 3.125,
+      "attacksPer4QN": [
+        2,
+        4,
+        20,
+        24
+      ],
+      "meanVelocity": 74.68,
+      "maxActive": 5,
+      "drumKeys": {
+        "36": 4,
+        "37": 12,
+        "38": 9,
+        "44": 16,
+        "49": 1,
+        "81": 8
+      },
+      "gridPhaseCounts": [
+        37,
+        2,
+        10,
+        1
+      ]
+    }
+  },
+  "verdict": "pass",
+  "policy": {},
+  "diagnostics": [
+    {
+      "id": "SYS-001",
+      "severity": "hard",
+      "expected": "valid normalized event spans and MIDI fields",
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TASK-001",
+      "severity": "hard",
+      "expected": {
+        "requiredAttackRole": "bass"
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TASK-001",
+      "severity": "hard",
+      "expected": {
+        "requiredAttackRole": "drums"
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    }
+  ]
+}

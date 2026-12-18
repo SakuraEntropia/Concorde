@@ -1,0 +1,246 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "generate",
+  "revision": "3bd17d73a3875624bd18b34e89df53d191667bd0994d619641fe414a045bf6d4",
+  "context": {
+    "task": "melody_to_keys",
+    "lengthQN": 16,
+    "tempoQN_BPM": [
+      [
+        0,
+        104.00001
+      ]
+    ],
+    "style": null,
+    "eventColumns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "tieBits": "1 carry-in, 2 carry-out",
+    "visible": {
+      "lead": {
+        "features": {
+          "events": 14,
+          "attacks": 13,
+          "tieIn": 1,
+          "tieOut": 0,
+          "distinctOnsets": 13,
+          "densityPerQN": 0.8125,
+          "attacksPer4QN": [
+            7,
+            0,
+            0,
+            6
+          ],
+          "occupiedRatio": 0.283594,
+          "meanActive": 0.283594,
+          "maxActive": 1,
+          "meanVelocity": 115.076923,
+          "meanIOIQN": 1.208333,
+          "gridPhaseCounts": [
+            6,
+            0,
+            7,
+            0
+          ],
+          "meanAbsGridDeviationQN": 0,
+          "range": [
+            70,
+            82
+          ],
+          "maxVerticalSpan": 0,
+          "shape": "monophonic",
+          "firstHighestAttack": {
+            "id": "lead-4",
+            "pitch": 82,
+            "atQN": 1.5
+          },
+          "line": {
+            "intervals": [
+              0,
+              2,
+              -2,
+              -7,
+              2,
+              3,
+              -7,
+              0,
+              -1,
+              1,
+              7,
+              0
+            ],
+            "contour": [
+              0,
+              1,
+              -1,
+              -1,
+              1,
+              1,
+              -1,
+              0,
+              -1,
+              1,
+              1,
+              0
+            ],
+            "directionChanges": 4,
+            "first": 80,
+            "last": 78,
+            "stepRatio": 0.416667,
+            "repeatRatio": 0.25,
+            "leapRatio": 0.333333,
+            "maxInterval": 7,
+            "leapRecovery": 0.25,
+            "repeatedIntervalTriples": []
+          }
+        },
+        "events": [
+          [
+            "lead-1",
+            0,
+            0.1541675,
+            82,
+            120,
+            1
+          ],
+          [
+            "lead-2",
+            0.5,
+            0.2041675,
+            80,
+            117,
+            0
+          ],
+          [
+            "lead-3",
+            1,
+            0.31875,
+            80,
+            119,
+            0
+          ],
+          [
+            "lead-4",
+            1.5,
+            0.3416675,
+            82,
+            117,
+            0
+          ],
+          [
+            "lead-5",
+            2,
+            0.35625,
+            80,
+            116,
+            0
+          ],
+          [
+            "lead-6",
+            2.5,
+            0.41875,
+            73,
+            98,
+            0
+          ],
+          [
+            "lead-7",
+            3,
+            0.2041675,
+            75,
+            107,
+            0
+          ],
+          [
+            "lead-8",
+            3.5,
+            0.6104175,
+            78,
+            116,
+            0
+          ],
+          [
+            "lead-9",
+            12.5,
+            0.2020825,
+            71,
+            116,
+            0
+          ],
+          [
+            "lead-10",
+            13,
+            0.4291675,
+            71,
+            119,
+            0
+          ],
+          [
+            "lead-11",
+            13.5,
+            0.4979175,
+            70,
+            119,
+            0
+          ],
+          [
+            "lead-12",
+            14,
+            0.2270825,
+            71,
+            119,
+            0
+          ],
+          [
+            "lead-13",
+            14.5,
+            0.24375,
+            78,
+            116,
+            0
+          ],
+          [
+            "lead-14",
+            15,
+            0.3291675,
+            78,
+            117,
+            0
+          ]
+        ]
+      }
+    }
+  },
+  "target": {
+    "generate": [
+      "keys"
+    ],
+    "preserve": [
+      "lead"
+    ],
+    "policy": {
+      "clearance": {
+        "min": 1,
+        "severity": "soft"
+      }
+    },
+    "required": "At least one attack per generated role"
+  },
+  "response": {
+    "format": "JSON object keyed by generated role",
+    "eventColumns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "constraints": "Use unique IDs, MIDI integers, positive durations and local QN positions. No prose."
+  }
+}

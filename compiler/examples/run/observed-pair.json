@@ -1,0 +1,1016 @@
+{
+  "id": "S018@1408+64",
+  "pair": {
+    "upperRole": "guitar",
+    "lowerRole": "bass",
+    "vertical": [
+      {
+        "atQN": 0,
+        "endQN": 0.5,
+        "upper": "guitar-1",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 0.5,
+        "endQN": 1,
+        "upper": "guitar-2",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 1,
+        "endQN": 1.5,
+        "upper": "guitar-3",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 1.5,
+        "endQN": 2,
+        "upper": "guitar-4",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 2,
+        "endQN": 2.5,
+        "upper": "guitar-5",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 2.5,
+        "endQN": 3,
+        "upper": "guitar-6",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 3,
+        "endQN": 3.5,
+        "upper": "guitar-7",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 3.5,
+        "endQN": 4,
+        "upper": "guitar-8",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 4,
+        "endQN": 4.5,
+        "upper": "guitar-9",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 4.5,
+        "endQN": 5,
+        "upper": "guitar-10",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 5,
+        "endQN": 5.5,
+        "upper": "guitar-11",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 5.5,
+        "endQN": 6,
+        "upper": "guitar-12",
+        "lower": "bass-1",
+        "pitches": [
+          63,
+          51
+        ],
+        "gap": 12,
+        "intervalClass": 0,
+        "crossed": false
+      },
+      {
+        "atQN": 6,
+        "endQN": 6.5,
+        "upper": "guitar-13",
+        "lower": "bass-2",
+        "pitches": [
+          70,
+          51
+        ],
+        "gap": 19,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 6.5,
+        "endQN": 7,
+        "upper": "guitar-14",
+        "lower": "bass-2",
+        "pitches": [
+          70,
+          51
+        ],
+        "gap": 19,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 7,
+        "endQN": 7.5,
+        "upper": "guitar-15",
+        "lower": "bass-2",
+        "pitches": [
+          70,
+          51
+        ],
+        "gap": 19,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 7.5,
+        "endQN": 8,
+        "upper": "guitar-16",
+        "lower": "bass-2",
+        "pitches": [
+          70,
+          51
+        ],
+        "gap": 19,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 8,
+        "endQN": 8.5,
+        "upper": "guitar-17",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 8.5,
+        "endQN": 9,
+        "upper": "guitar-18",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 9,
+        "endQN": 9.5,
+        "upper": "guitar-19",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 9.5,
+        "endQN": 10,
+        "upper": "guitar-20",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 10,
+        "endQN": 10.5,
+        "upper": "guitar-21",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 10.5,
+        "endQN": 11,
+        "upper": "guitar-22",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 11,
+        "endQN": 11.5,
+        "upper": "guitar-23",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 11.5,
+        "endQN": 12,
+        "upper": "guitar-24",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 12,
+        "endQN": 12.5,
+        "upper": "guitar-25",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 12.5,
+        "endQN": 13,
+        "upper": "guitar-26",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 13,
+        "endQN": 13.5,
+        "upper": "guitar-27",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 13.5,
+        "endQN": 14,
+        "upper": "guitar-28",
+        "lower": "bass-3",
+        "pitches": [
+          63,
+          56
+        ],
+        "gap": 7,
+        "intervalClass": 7,
+        "crossed": false
+      },
+      {
+        "atQN": 14,
+        "endQN": 14.5,
+        "upper": "guitar-29",
+        "lower": "bass-4",
+        "pitches": [
+          70,
+          56
+        ],
+        "gap": 14,
+        "intervalClass": 2,
+        "crossed": false
+      },
+      {
+        "atQN": 14.5,
+        "endQN": 15,
+        "upper": "guitar-30",
+        "lower": "bass-4",
+        "pitches": [
+          70,
+          56
+        ],
+        "gap": 14,
+        "intervalClass": 2,
+        "crossed": false
+      },
+      {
+        "atQN": 15,
+        "endQN": 15.5,
+        "upper": "guitar-31",
+        "lower": "bass-4",
+        "pitches": [
+          70,
+          56
+        ],
+        "gap": 14,
+        "intervalClass": 2,
+        "crossed": false
+      },
+      {
+        "atQN": 15.5,
+        "endQN": 16,
+        "upper": "guitar-32",
+        "lower": "bass-4",
+        "pitches": [
+          70,
+          56
+        ],
+        "gap": 14,
+        "intervalClass": 2,
+        "crossed": false
+      }
+    ],
+    "transitions": [
+      {
+        "from": [
+          "guitar-1",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-2",
+          "bass-1"
+        ],
+        "atQN": 0.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-2",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-3",
+          "bass-1"
+        ],
+        "atQN": 1,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-3",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-4",
+          "bass-1"
+        ],
+        "atQN": 1.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-4",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-5",
+          "bass-1"
+        ],
+        "atQN": 2,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-5",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-6",
+          "bass-1"
+        ],
+        "atQN": 2.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-6",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-7",
+          "bass-1"
+        ],
+        "atQN": 3,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-7",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-8",
+          "bass-1"
+        ],
+        "atQN": 3.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-8",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-9",
+          "bass-1"
+        ],
+        "atQN": 4,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-9",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-10",
+          "bass-1"
+        ],
+        "atQN": 4.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-10",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-11",
+          "bass-1"
+        ],
+        "atQN": 5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-11",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-12",
+          "bass-1"
+        ],
+        "atQN": 5.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-12",
+          "bass-1"
+        ],
+        "to": [
+          "guitar-13",
+          "bass-2"
+        ],
+        "atQN": 6,
+        "motion": "oblique",
+        "steps": [
+          7,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-13",
+          "bass-2"
+        ],
+        "to": [
+          "guitar-14",
+          "bass-2"
+        ],
+        "atQN": 6.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-14",
+          "bass-2"
+        ],
+        "to": [
+          "guitar-15",
+          "bass-2"
+        ],
+        "atQN": 7,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-15",
+          "bass-2"
+        ],
+        "to": [
+          "guitar-16",
+          "bass-2"
+        ],
+        "atQN": 7.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-16",
+          "bass-2"
+        ],
+        "to": [
+          "guitar-17",
+          "bass-3"
+        ],
+        "atQN": 8,
+        "motion": "contrary",
+        "steps": [
+          -7,
+          5
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-17",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-18",
+          "bass-3"
+        ],
+        "atQN": 8.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-18",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-19",
+          "bass-3"
+        ],
+        "atQN": 9,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-19",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-20",
+          "bass-3"
+        ],
+        "atQN": 9.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-20",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-21",
+          "bass-3"
+        ],
+        "atQN": 10,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-21",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-22",
+          "bass-3"
+        ],
+        "atQN": 10.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-22",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-23",
+          "bass-3"
+        ],
+        "atQN": 11,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-23",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-24",
+          "bass-3"
+        ],
+        "atQN": 11.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-24",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-25",
+          "bass-3"
+        ],
+        "atQN": 12,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-25",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-26",
+          "bass-3"
+        ],
+        "atQN": 12.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-26",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-27",
+          "bass-3"
+        ],
+        "atQN": 13,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-27",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-28",
+          "bass-3"
+        ],
+        "atQN": 13.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-28",
+          "bass-3"
+        ],
+        "to": [
+          "guitar-29",
+          "bass-4"
+        ],
+        "atQN": 14,
+        "motion": "oblique",
+        "steps": [
+          7,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-29",
+          "bass-4"
+        ],
+        "to": [
+          "guitar-30",
+          "bass-4"
+        ],
+        "atQN": 14.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-30",
+          "bass-4"
+        ],
+        "to": [
+          "guitar-31",
+          "bass-4"
+        ],
+        "atQN": 15,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      },
+      {
+        "from": [
+          "guitar-31",
+          "bass-4"
+        ],
+        "to": [
+          "guitar-32",
+          "bass-4"
+        ],
+        "atQN": 15.5,
+        "motion": "static",
+        "steps": [
+          0,
+          0
+        ],
+        "overlap": false,
+        "parallel": null,
+        "direct": null
+      }
+    ]
+  }
+}

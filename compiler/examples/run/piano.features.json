@@ -1,0 +1,256 @@
+{
+  "id": "P565@1026.33333+64",
+  "features": {
+    "roles": {
+      "lead": {
+        "events": 14,
+        "attacks": 13,
+        "tieIn": 1,
+        "tieOut": 0,
+        "distinctOnsets": 13,
+        "densityPerQN": 0.8125,
+        "attacksPer4QN": [
+          7,
+          0,
+          0,
+          6
+        ],
+        "occupiedRatio": 0.283594,
+        "meanActive": 0.283594,
+        "maxActive": 1,
+        "meanVelocity": 115.076923,
+        "meanIOIQN": 1.208333,
+        "gridPhaseCounts": [
+          6,
+          0,
+          7,
+          0
+        ],
+        "meanAbsGridDeviationQN": 0,
+        "range": [
+          70,
+          82
+        ],
+        "maxVerticalSpan": 0,
+        "shape": "monophonic",
+        "firstHighestAttack": {
+          "id": "lead-4",
+          "pitch": 82,
+          "atQN": 1.5
+        },
+        "line": {
+          "intervals": [
+            0,
+            2,
+            -2,
+            -7,
+            2,
+            3,
+            -7,
+            0,
+            -1,
+            1,
+            7,
+            0
+          ],
+          "contour": [
+            0,
+            1,
+            -1,
+            -1,
+            1,
+            1,
+            -1,
+            0,
+            -1,
+            1,
+            1,
+            0
+          ],
+          "directionChanges": 4,
+          "first": 80,
+          "last": 78,
+          "stepRatio": 0.416667,
+          "repeatRatio": 0.25,
+          "leapRatio": 0.333333,
+          "maxInterval": 7,
+          "leapRecovery": 0.25,
+          "repeatedIntervalTriples": []
+        }
+      },
+      "keys": {
+        "events": 30,
+        "attacks": 30,
+        "tieIn": 0,
+        "tieOut": 0,
+        "distinctOnsets": 15,
+        "densityPerQN": 1.875,
+        "attacksPer4QN": [
+          4,
+          11,
+          10,
+          5
+        ],
+        "occupiedRatio": 0.902995,
+        "meanActive": 3.401823,
+        "maxActive": 5,
+        "meanVelocity": 91.733333,
+        "meanIOIQN": 0.857143,
+        "gridPhaseCounts": [
+          21,
+          0,
+          9,
+          0
+        ],
+        "meanAbsGridDeviationQN": 0,
+        "range": [
+          40,
+          71
+        ],
+        "maxVerticalSpan": 31,
+        "shape": "simultaneous-attacks",
+        "firstHighestAttack": {
+          "id": "keys-30",
+          "pitch": 71,
+          "atQN": 12
+        },
+        "line": null
+      }
+    },
+    "harmony": {
+      "key": null,
+      "phrases": [
+        [
+          [
+            0,
+            4,
+            "C"
+          ],
+          [
+            4,
+            8,
+            "x"
+          ],
+          [
+            12,
+            4,
+            "X"
+          ]
+        ],
+        [
+          [
+            0,
+            4,
+            "C"
+          ],
+          [
+            4,
+            8,
+            "x"
+          ],
+          [
+            12,
+            4,
+            "X"
+          ]
+        ]
+      ],
+      "segments": [
+        {
+          "atQN": 0,
+          "durationQN": 4,
+          "label": "C#:maj",
+          "parsed": {
+            "root": 1,
+            "bass": 1,
+            "tones": [
+              1,
+              5,
+              8
+            ]
+          }
+        },
+        {
+          "atQN": 4,
+          "durationQN": 8,
+          "label": "F#:maj",
+          "parsed": {
+            "root": 6,
+            "bass": 6,
+            "tones": [
+              6,
+              10,
+              1
+            ]
+          }
+        },
+        {
+          "atQN": 12,
+          "durationQN": 4,
+          "label": "E:maj",
+          "parsed": {
+            "root": 4,
+            "bass": 4,
+            "tones": [
+              4,
+              8,
+              11
+            ]
+          }
+        }
+      ],
+      "changes": 2,
+      "classified": 3,
+      "eligibleKeyAttacks": 30,
+      "chordToneAttacks": 30,
+      "chordToneRatio": 1
+    },
+    "keysVsLead": {
+      "minGap": -1,
+      "jointQN": 3.96042,
+      "atOrAboveQN": 1.35625,
+      "atOrAboveRatio": 0.342451
+    },
+    "pair": null
+  },
+  "report": {
+    "verdict": "advisory",
+    "checks": [
+      {
+        "id": "SYS-001",
+        "severity": "hard",
+        "expected": "valid normalized event spans and MIDI fields",
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "TASK-001",
+        "severity": "hard",
+        "expected": {
+          "requiredAttackRole": "keys"
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "TEX-001",
+        "severity": "soft",
+        "expected": {
+          "minLeadMinusKeys": 1
+        },
+        "status": "fail",
+        "evidence": [
+          {
+            "id": "keys-30",
+            "atQN": 13.5,
+            "pitch": 71,
+            "leadId": "lead-11",
+            "leadPitch": 70,
+            "actualGap": -1,
+            "maxPitch": 69
+          }
+        ]
+      }
+    ]
+  }
+}

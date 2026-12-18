@@ -1,0 +1,199 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "repair",
+  "task": "melody_to_keys",
+  "revision": "82a9c40763dbac08213ed7c846e6b488a6a8fcbb6ed4ed49b8104a37ebb29680",
+  "observed": {
+    "keys": {
+      "attacks": 30,
+      "densityPerQN": 1.875,
+      "attacksPer4QN": [
+        4,
+        11,
+        10,
+        5
+      ],
+      "meanVelocity": 91.733333,
+      "maxActive": 5,
+      "range": [
+        40,
+        71
+      ],
+      "gridPhaseCounts": [
+        21,
+        0,
+        9,
+        0
+      ]
+    }
+  },
+  "verdict": "advisory",
+  "policy": {
+    "clearance": {
+      "min": 1,
+      "severity": "soft"
+    }
+  },
+  "diagnostics": [
+    {
+      "id": "SYS-001",
+      "severity": "hard",
+      "expected": "valid normalized event spans and MIDI fields",
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TASK-001",
+      "severity": "hard",
+      "expected": {
+        "requiredAttackRole": "keys"
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TEX-001",
+      "severity": "soft",
+      "expected": {
+        "minLeadMinusKeys": 1
+      },
+      "status": "fail",
+      "count": 1,
+      "first": {
+        "id": "keys-30",
+        "atQN": 13.5,
+        "pitch": 71,
+        "leadId": "lead-11",
+        "leadPitch": 70,
+        "actualGap": -1,
+        "maxPitch": 69
+      }
+    }
+  ],
+  "rule": "TEX-001",
+  "focus": {
+    "id": "keys-30",
+    "atQN": 13.5,
+    "pitch": 71,
+    "leadId": "lead-11",
+    "leadPitch": 70,
+    "actualGap": -1,
+    "maxPitch": 69
+  },
+  "context": {
+    "columns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "nearby": [
+      [
+        "keys-26",
+        12,
+        3.01875,
+        40,
+        86,
+        0
+      ],
+      [
+        "keys-27",
+        12,
+        3.1145825,
+        52,
+        87,
+        0
+      ],
+      [
+        "keys-28",
+        12,
+        3.1208325,
+        64,
+        91,
+        0
+      ],
+      [
+        "keys-29",
+        12,
+        3.1083325,
+        68,
+        108,
+        0
+      ],
+      [
+        "keys-30",
+        12,
+        3.2520825,
+        71,
+        88,
+        0
+      ]
+    ],
+    "overlappingLead": [
+      [
+        "lead-9",
+        12.5,
+        0.2020825,
+        71,
+        116,
+        0
+      ],
+      [
+        "lead-10",
+        13,
+        0.4291675,
+        71,
+        119,
+        0
+      ],
+      [
+        "lead-11",
+        13.5,
+        0.4979175,
+        70,
+        119,
+        0
+      ],
+      [
+        "lead-12",
+        14,
+        0.2270825,
+        71,
+        119,
+        0
+      ],
+      [
+        "lead-13",
+        14.5,
+        0.24375,
+        78,
+        116,
+        0
+      ],
+      [
+        "lead-14",
+        15,
+        0.3291675,
+        78,
+        117,
+        0
+      ]
+    ]
+  },
+  "edit": {
+    "id": "keys-30",
+    "role": "keys",
+    "field": "pitch",
+    "before": 71,
+    "allowedInclusive": [
+      0,
+      69
+    ],
+    "preserve": "All other events and fields. Prefer the same pitch class if feasible."
+  },
+  "response": "Return only a JSON object with revision, id, field, before, after (integer MIDI pitch)."
+}

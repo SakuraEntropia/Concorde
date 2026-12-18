@@ -1,0 +1,655 @@
+{
+  "first": {
+    "schema": "concorde.mrc/0.1",
+    "revision": "5790f7e1257af4d262afe2ca9ec60eaa3546f534832da13aff9d4ff996d725f7",
+    "verdict": "pass",
+    "checks": [
+      {
+        "id": "EXC-001",
+        "severity": "hard",
+        "expected": {
+          "atQN": 4,
+          "gap": 1
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "EXC-002",
+        "severity": "hard",
+        "expected": {
+          "count": 1
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "EXC-003",
+        "severity": "hard",
+        "expected": {
+          "atQN": 5,
+          "gap": 3
+        },
+        "status": "pass",
+        "evidence": []
+      }
+    ],
+    "patch": [
+      {
+        "id": "L5",
+        "field": "pitch",
+        "before": 64,
+        "after": 71,
+        "source": "EXC-001"
+      }
+    ],
+    "anchorQN": 4,
+    "facts": {
+      "vertical": [
+        {
+          "atQN": 1,
+          "endQN": 2,
+          "upper": "U2",
+          "lower": "L2",
+          "pitches": [
+            69,
+            65
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        },
+        {
+          "atQN": 2,
+          "endQN": 3,
+          "upper": "U3",
+          "lower": "L3",
+          "pitches": [
+            67,
+            64
+          ],
+          "gap": 3,
+          "intervalClass": 3,
+          "crossed": false
+        },
+        {
+          "atQN": 3,
+          "endQN": 4,
+          "upper": "U4",
+          "lower": "L4",
+          "pitches": [
+            71,
+            67
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        },
+        {
+          "atQN": 4,
+          "endQN": 5,
+          "upper": "U5",
+          "lower": "L5",
+          "pitches": [
+            72,
+            71
+          ],
+          "gap": 1,
+          "intervalClass": 1,
+          "crossed": false
+        },
+        {
+          "atQN": 5,
+          "endQN": 6,
+          "upper": "U6",
+          "lower": "L6",
+          "pitches": [
+            72,
+            69
+          ],
+          "gap": 3,
+          "intervalClass": 3,
+          "crossed": false
+        },
+        {
+          "atQN": 6,
+          "endQN": 7,
+          "upper": "U7",
+          "lower": "L7",
+          "pitches": [
+            71,
+            67
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        },
+        {
+          "atQN": 7,
+          "endQN": 8,
+          "upper": "U8",
+          "lower": "L8",
+          "pitches": [
+            69,
+            65
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        }
+      ],
+      "transitions": [
+        {
+          "from": [
+            "U2",
+            "L2"
+          ],
+          "to": [
+            "U3",
+            "L3"
+          ],
+          "atQN": 2,
+          "motion": "similar",
+          "steps": [
+            -2,
+            -1
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U3",
+            "L3"
+          ],
+          "to": [
+            "U4",
+            "L4"
+          ],
+          "atQN": 3,
+          "motion": "similar",
+          "steps": [
+            4,
+            3
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U4",
+            "L4"
+          ],
+          "to": [
+            "U5",
+            "L5"
+          ],
+          "atQN": 4,
+          "motion": "similar",
+          "steps": [
+            1,
+            4
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U5",
+            "L5"
+          ],
+          "to": [
+            "U6",
+            "L6"
+          ],
+          "atQN": 5,
+          "motion": "oblique",
+          "steps": [
+            0,
+            -2
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U6",
+            "L6"
+          ],
+          "to": [
+            "U7",
+            "L7"
+          ],
+          "atQN": 6,
+          "motion": "similar",
+          "steps": [
+            -1,
+            -2
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U7",
+            "L7"
+          ],
+          "to": [
+            "U8",
+            "L8"
+          ],
+          "atQN": 7,
+          "motion": "parallel",
+          "steps": [
+            -2,
+            -2
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        }
+      ]
+    },
+    "columns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "lower": [
+      [
+        "L2",
+        1,
+        1,
+        65,
+        70,
+        0
+      ],
+      [
+        "L3",
+        2,
+        1,
+        64,
+        47,
+        0
+      ],
+      [
+        "L4",
+        3,
+        1,
+        67,
+        70,
+        0
+      ],
+      [
+        "L5",
+        4,
+        1,
+        71,
+        70,
+        0
+      ],
+      [
+        "L6",
+        5,
+        1,
+        69,
+        70,
+        0
+      ],
+      [
+        "L7",
+        6,
+        1,
+        67,
+        70,
+        0
+      ],
+      [
+        "L8",
+        7,
+        1,
+        65,
+        70,
+        0
+      ]
+    ]
+  },
+  "rebound": {
+    "schema": "concorde.mrc/0.1",
+    "revision": "c3903ab58ac3a6fc8f9124373ba75675f35c8fd828fe6075d65f3e84f61b0af0",
+    "verdict": "pass",
+    "checks": [
+      {
+        "id": "EXC-001",
+        "severity": "hard",
+        "expected": {
+          "atQN": 6,
+          "gap": 1
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "EXC-002",
+        "severity": "hard",
+        "expected": {
+          "count": 1
+        },
+        "status": "pass",
+        "evidence": []
+      },
+      {
+        "id": "EXC-003",
+        "severity": "hard",
+        "expected": {
+          "atQN": 7,
+          "gap": 3
+        },
+        "status": "pass",
+        "evidence": []
+      }
+    ],
+    "patch": [
+      {
+        "id": "L7",
+        "field": "pitch",
+        "before": 67,
+        "after": 73,
+        "source": "EXC-001"
+      },
+      {
+        "id": "L8",
+        "field": "pitch",
+        "before": 65,
+        "after": 71,
+        "source": "EXC-003"
+      }
+    ],
+    "anchorQN": 6,
+    "facts": {
+      "vertical": [
+        {
+          "atQN": 1,
+          "endQN": 2,
+          "upper": "U2",
+          "lower": "L2",
+          "pitches": [
+            69,
+            65
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        },
+        {
+          "atQN": 2,
+          "endQN": 3,
+          "upper": "U3",
+          "lower": "L3",
+          "pitches": [
+            67,
+            64
+          ],
+          "gap": 3,
+          "intervalClass": 3,
+          "crossed": false
+        },
+        {
+          "atQN": 3,
+          "endQN": 4,
+          "upper": "U4",
+          "lower": "L4",
+          "pitches": [
+            71,
+            67
+          ],
+          "gap": 4,
+          "intervalClass": 4,
+          "crossed": false
+        },
+        {
+          "atQN": 4,
+          "endQN": 5,
+          "upper": "U5",
+          "lower": "L5",
+          "pitches": [
+            72,
+            64
+          ],
+          "gap": 8,
+          "intervalClass": 8,
+          "crossed": false
+        },
+        {
+          "atQN": 5,
+          "endQN": 6,
+          "upper": "U6",
+          "lower": "L6",
+          "pitches": [
+            72,
+            69
+          ],
+          "gap": 3,
+          "intervalClass": 3,
+          "crossed": false
+        },
+        {
+          "atQN": 6,
+          "endQN": 7,
+          "upper": "U7",
+          "lower": "L7",
+          "pitches": [
+            74,
+            73
+          ],
+          "gap": 1,
+          "intervalClass": 1,
+          "crossed": false
+        },
+        {
+          "atQN": 7,
+          "endQN": 8,
+          "upper": "U8",
+          "lower": "L8",
+          "pitches": [
+            74,
+            71
+          ],
+          "gap": 3,
+          "intervalClass": 3,
+          "crossed": false
+        }
+      ],
+      "transitions": [
+        {
+          "from": [
+            "U2",
+            "L2"
+          ],
+          "to": [
+            "U3",
+            "L3"
+          ],
+          "atQN": 2,
+          "motion": "similar",
+          "steps": [
+            -2,
+            -1
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U3",
+            "L3"
+          ],
+          "to": [
+            "U4",
+            "L4"
+          ],
+          "atQN": 3,
+          "motion": "similar",
+          "steps": [
+            4,
+            3
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U4",
+            "L4"
+          ],
+          "to": [
+            "U5",
+            "L5"
+          ],
+          "atQN": 4,
+          "motion": "contrary",
+          "steps": [
+            1,
+            -3
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U5",
+            "L5"
+          ],
+          "to": [
+            "U6",
+            "L6"
+          ],
+          "atQN": 5,
+          "motion": "oblique",
+          "steps": [
+            0,
+            5
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U6",
+            "L6"
+          ],
+          "to": [
+            "U7",
+            "L7"
+          ],
+          "atQN": 6,
+          "motion": "similar",
+          "steps": [
+            2,
+            4
+          ],
+          "overlap": true,
+          "parallel": null,
+          "direct": null
+        },
+        {
+          "from": [
+            "U7",
+            "L7"
+          ],
+          "to": [
+            "U8",
+            "L8"
+          ],
+          "atQN": 7,
+          "motion": "oblique",
+          "steps": [
+            0,
+            -2
+          ],
+          "overlap": false,
+          "parallel": null,
+          "direct": null
+        }
+      ]
+    },
+    "columns": [
+      "id",
+      "atQN",
+      "durationQN",
+      "pitchOrDrumKey",
+      "velocity",
+      "tieBits"
+    ],
+    "lower": [
+      [
+        "L2",
+        1,
+        1,
+        65,
+        70,
+        0
+      ],
+      [
+        "L3",
+        2,
+        1,
+        64,
+        47,
+        0
+      ],
+      [
+        "L4",
+        3,
+        1,
+        67,
+        70,
+        0
+      ],
+      [
+        "L5",
+        4,
+        1,
+        64,
+        70,
+        0
+      ],
+      [
+        "L6",
+        5,
+        1,
+        69,
+        70,
+        0
+      ],
+      [
+        "L7",
+        6,
+        1,
+        73,
+        70,
+        0
+      ],
+      [
+        "L8",
+        7,
+        1,
+        71,
+        70,
+        0
+      ]
+    ]
+  }
+}

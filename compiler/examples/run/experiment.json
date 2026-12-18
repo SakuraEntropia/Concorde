@@ -1,0 +1,14 @@
+{
+  "eligibleSources": 4513,
+  "transpositions": 4513,
+  "inversions": 4513,
+  "lockConflicts": 2592,
+  "roundTrips": 19004,
+  "singleNoteRepairs": 4059,
+  "fullyCleared": 465,
+  "chordEntry": {
+    "pass": 7898,
+    "fail": 3130,
+    "unknown": 778
+  }
+}

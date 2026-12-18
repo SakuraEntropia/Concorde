@@ -1,0 +1,58 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "mode": "review",
+  "task": "drum_groove",
+  "revision": "dad0103a6c5e06264ecab1bbc01e5ea518048e4fd98f837694b9264a382bc217",
+  "observed": {
+    "drums": {
+      "attacks": 89,
+      "densityPerQN": 5.5625,
+      "attacksPer4QN": [
+        15,
+        26,
+        27,
+        21
+      ],
+      "meanVelocity": 52.337079,
+      "maxActive": 3,
+      "drumKeys": {
+        "26": 2,
+        "36": 17,
+        "37": 2,
+        "38": 27,
+        "40": 4,
+        "42": 22,
+        "44": 10,
+        "46": 5
+      },
+      "gridPhaseCounts": [
+        29,
+        15,
+        22,
+        23
+      ]
+    }
+  },
+  "verdict": "pass",
+  "policy": {},
+  "diagnostics": [
+    {
+      "id": "SYS-001",
+      "severity": "hard",
+      "expected": "valid normalized event spans and MIDI fields",
+      "status": "pass",
+      "count": 0,
+      "first": null
+    },
+    {
+      "id": "TASK-001",
+      "severity": "hard",
+      "expected": {
+        "requiredAttackRole": "drums"
+      },
+      "status": "pass",
+      "count": 0,
+      "first": null
+    }
+  ]
+}

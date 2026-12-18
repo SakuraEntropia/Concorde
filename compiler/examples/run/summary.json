@@ -1,0 +1,330 @@
+{
+  "schema": "concorde.mrc/0.1",
+  "clips": 19004,
+  "eventRows": 2644543,
+  "clampedEnds": 48,
+  "splits": {
+    "validation": 1866,
+    "train": 15367,
+    "test": 1771
+  },
+  "tasks": {
+    "melody_to_keys": {
+      "clips": 11806,
+      "split": {
+        "validation": 1147,
+        "train": 9574,
+        "test": 1085
+      },
+      "tables": {
+        "clips4": 9162,
+        "clips16": 2644
+      },
+      "roles": {
+        "keys": {
+          "clips": 11806,
+          "events": 1061608,
+          "attacks": 1045279,
+          "tieIn": 16329,
+          "windowQN": 315808,
+          "lineClips": 599,
+          "peakClips": 11806,
+          "shapes": {
+            "simultaneous-attacks": 11207,
+            "overlapping": 599
+          },
+          "minPitch": 24,
+          "maxPitch": 100,
+          "attacksPerQN": 3.309856
+        },
+        "bridge": {
+          "clips": 9676,
+          "events": 244557,
+          "attacks": 239422,
+          "tieIn": 5135,
+          "windowQN": 274528,
+          "lineClips": 5815,
+          "peakClips": 9524,
+          "shapes": {
+            "overlapping": 4936,
+            "simultaneous-attacks": 3709,
+            "monophonic": 1031
+          },
+          "minPitch": 29,
+          "maxPitch": 105,
+          "attacksPerQN": 0.872122
+        },
+        "lead": {
+          "clips": 11806,
+          "events": 362321,
+          "attacks": 357475,
+          "tieIn": 4846,
+          "windowQN": 315808,
+          "lineClips": 11686,
+          "peakClips": 11806,
+          "shapes": {
+            "monophonic": 4662,
+            "overlapping": 7024,
+            "simultaneous-attacks": 120
+          },
+          "minPitch": 44,
+          "maxPitch": 98,
+          "attacksPerQN": 1.131938
+        }
+      },
+      "verdicts": {
+        "pass": 3766,
+        "advisory": 8040
+      },
+      "checks": {
+        "SYS-001": {
+          "pass": 11806
+        },
+        "TASK-001:keys": {
+          "pass": 11806
+        },
+        "TEX-001": {
+          "pass": 3714,
+          "fail": 8040,
+          "unknown": 52
+        }
+      },
+      "coverage": {
+        "keyClips": 10213,
+        "phraseClips": 11806,
+        "chordSegments": 102811,
+        "classifiedChordSegments": 102810,
+        "eligibleKeyAttacks": 1045279,
+        "chordToneAttacks": 977014,
+        "flaggedKeys": 92679,
+        "heldKeysAtWorstGap": 25371,
+        "repairPackets": 7934
+      },
+      "simultaneousPairClips": 0,
+      "observedMotions": {},
+      "generationBytes": 30393935,
+      "reviewBytes": 16114990,
+      "outputRoles": [
+        "keys"
+      ],
+      "meanGenerationBytes": 2574.448162,
+      "meanReviewBytes": 1364.983059
+    },
+    "band_infill": {
+      "clips": 536,
+      "split": {
+        "validation": 42,
+        "train": 430,
+        "test": 64
+      },
+      "tables": {
+        "clips4": 429,
+        "clips16": 107
+      },
+      "roles": {
+        "drums": {
+          "clips": 536,
+          "events": 60684,
+          "attacks": 60561,
+          "tieIn": 123,
+          "windowQN": 13712,
+          "lineClips": 0,
+          "peakClips": 0,
+          "shapes": {},
+          "attacksPerQN": 4.416642
+        },
+        "keys": {
+          "clips": 524,
+          "events": 47644,
+          "attacks": 46601,
+          "tieIn": 1043,
+          "windowQN": 13520,
+          "lineClips": 12,
+          "peakClips": 523,
+          "shapes": {
+            "simultaneous-attacks": 511,
+            "monophonic": 5,
+            "overlapping": 8
+          },
+          "minPitch": 26,
+          "maxPitch": 103,
+          "attacksPerQN": 3.44682
+        },
+        "bass": {
+          "clips": 536,
+          "events": 17030,
+          "attacks": 16741,
+          "tieIn": 289,
+          "windowQN": 13712,
+          "lineClips": 486,
+          "peakClips": 536,
+          "shapes": {
+            "overlapping": 182,
+            "monophonic": 304,
+            "simultaneous-attacks": 50
+          },
+          "minPitch": 47,
+          "maxPitch": 84,
+          "attacksPerQN": 1.220901
+        },
+        "guitar": {
+          "clips": 480,
+          "events": 43863,
+          "attacks": 43346,
+          "tieIn": 517,
+          "windowQN": 12480,
+          "lineClips": 142,
+          "peakClips": 477,
+          "shapes": {
+            "overlapping": 101,
+            "simultaneous-attacks": 335,
+            "monophonic": 44
+          },
+          "minPitch": 36,
+          "maxPitch": 89,
+          "attacksPerQN": 3.473237
+        },
+        "other": {
+          "clips": 467,
+          "events": 28995,
+          "attacks": 27857,
+          "tieIn": 1138,
+          "windowQN": 12176,
+          "lineClips": 62,
+          "peakClips": 465,
+          "shapes": {
+            "simultaneous-attacks": 403,
+            "overlapping": 54,
+            "monophonic": 10
+          },
+          "minPitch": 33,
+          "maxPitch": 119,
+          "attacksPerQN": 2.287861
+        }
+      },
+      "verdicts": {
+        "pass": 536
+      },
+      "checks": {
+        "SYS-001": {
+          "pass": 536
+        },
+        "TASK-001:bass": {
+          "pass": 536
+        },
+        "TASK-001:drums": {
+          "pass": 536
+        }
+      },
+      "coverage": {
+        "bassKickClips": 508
+      },
+      "simultaneousPairClips": 36,
+      "observedMotions": {
+        "static": 728,
+        "oblique": 52,
+        "contrary": 29,
+        "similar": 7
+      },
+      "generationBytes": 4413373,
+      "reviewBytes": 501896,
+      "outputRoles": [
+        "bass",
+        "drums"
+      ],
+      "meanGenerationBytes": 8233.904851,
+      "meanReviewBytes": 936.373134
+    },
+    "drum_groove": {
+      "clips": 6015,
+      "split": {
+        "validation": 601,
+        "train": 4844,
+        "test": 570
+      },
+      "tables": {
+        "clips4": 4933,
+        "clips16": 1082
+      },
+      "roles": {
+        "drums": {
+          "clips": 6015,
+          "events": 765415,
+          "attacks": 757035,
+          "tieIn": 8380,
+          "windowQN": 148176,
+          "lineClips": 0,
+          "peakClips": 0,
+          "shapes": {},
+          "attacksPerQN": 5.109026
+        }
+      },
+      "verdicts": {
+        "pass": 6015
+      },
+      "checks": {
+        "SYS-001": {
+          "pass": 6015
+        },
+        "TASK-001:drums": {
+          "pass": 6015
+        }
+      },
+      "coverage": {},
+      "simultaneousPairClips": 0,
+      "observedMotions": {},
+      "generationBytes": 4208947,
+      "reviewBytes": 4075848,
+      "outputRoles": [
+        "drums"
+      ],
+      "meanGenerationBytes": 699.741812,
+      "meanReviewBytes": 677.613965
+    },
+    "drum_fill": {
+      "clips": 647,
+      "split": {
+        "validation": 76,
+        "train": 519,
+        "test": 52
+      },
+      "tables": {
+        "fills": 647
+      },
+      "roles": {
+        "drums": {
+          "clips": 647,
+          "events": 12426,
+          "attacks": 12426,
+          "tieIn": 0,
+          "windowQN": 3682.785215,
+          "lineClips": 0,
+          "peakClips": 0,
+          "shapes": {},
+          "attacksPerQN": 3.374077
+        }
+      },
+      "verdicts": {
+        "pass": 647
+      },
+      "checks": {
+        "SYS-001": {
+          "pass": 647
+        },
+        "TASK-001:drums": {
+          "pass": 647
+        }
+      },
+      "coverage": {},
+      "simultaneousPairClips": 0,
+      "observedMotions": {},
+      "generationBytes": 455223,
+      "reviewBytes": 411243,
+      "outputRoles": [
+        "drums"
+      ],
+      "meanGenerationBytes": 703.590417,
+      "meanReviewBytes": 635.615147
+    }
+  }
+}
