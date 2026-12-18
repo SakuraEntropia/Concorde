@@ -1,13 +1,14 @@
 """Native File popup and project lifecycle for the desktop editor."""
 
-from pathlib import Path
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox
-from arrangement import project
-from song_form import AUTO
-from session import ROLES
+
 import projects
+from arrangement import project
 from plugin_panel import confirm_rack
+from session import ROLES
+from song_form import AUTO
 
 FILTER = [("Concorde 工程", "*.concorde")]
 
@@ -31,6 +32,7 @@ class FileMenu:
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
+            trackLocks=sorted(self.protected),
             rack=self.rack,
             control=self.control,
             modern=self.modern,
@@ -41,7 +43,7 @@ class FileMenu:
 
     @property
     def dirty(self):
-        return self.snapshot() != self.saved
+        return self.snapshot() != self.saved or self.history_changed
 
     def file_menu(self):
         menu = tk.Menu(self.root, tearoff=False)
@@ -69,6 +71,9 @@ class FileMenu:
         menu.add_separator()
         action("导出多轨 MIDI…", lambda: self.export("mid"), "E")
         menu.add_command(label="导出混音 WAV…", command=lambda: self.export("wav"))
+        menu.add_separator()
+        menu.add_command(label="创作历史…", command=self.show_history)
+        self.recovery_menu(menu)
         if hasattr(self, "popup"):
             self.popup.destroy()
         self.popup = menu
@@ -112,7 +117,8 @@ class FileMenu:
             target = Path(name)
         data = self.snapshot()
         try:
-            projects.save(target, data)
+            self.versions.ensure(data)
+            projects.save(target, self.versions.document(data))
         except (ValueError, OSError):
             messagebox.showerror(
                 "未保存", "请检查工程内容、磁盘空间或保存位置。", parent=self.root
@@ -121,6 +127,9 @@ class FileMenu:
         self.path = target
         self.title = target.stem
         self.saved = data
+        self.history_changed = False
+        self.saved_revision = self.versions.revision
+        self.recovery.retire()
         projects.remember(target)
         self.status = "工程已保存"
         self.draw()
@@ -174,11 +183,15 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.recovery.retire()
         self.reset_monitor()
         if self.panel:
             self.panel.close()
         self.rack = data.get("rack", {})
         self.doc = data["score"]
+        self.protected = set(data.get("trackLocks", ()))
+        if self.protected:
+            self.count = 3
         self.path = path
         self.title = path.stem if path else "未命名"
         self.bpm, self.control, self.modern, self.loop, self.mute = (
@@ -195,5 +208,10 @@ class FileMenu:
         self.message = self.history = ""
         self.status = "已打开工程" if path else "空白工程 · 输入要求生成完整编曲"
         self.saved = self.snapshot()
+        self.set_versions(
+            dict(self.saved, history=data["history"])
+            if "history" in data
+            else self.saved
+        )
         self.c.focus_set()
         self.fit()

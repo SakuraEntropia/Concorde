@@ -19,6 +19,7 @@ from assistant_engine import compose
 from candidate_session import CandidateSession
 from file_menu import FileMenu
 from form_view import show_form
+from history_session import HistorySession
 from orchestration import regions
 from plugin_panel import RackWindow
 from session import ROLES as NAMES
@@ -46,7 +47,7 @@ def pitch(p):
     return "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split()[p % 12] + str(p // 12 - 1)
 
 
-class Desk(CandidateSession, FileMenu):
+class Desk(HistorySession, CandidateSession, FileMenu):
     def __init__(self, root):
         self.root = root
         root.title("Concorde 0.6   /   First Light")
@@ -189,6 +190,7 @@ class Desk(CandidateSession, FileMenu):
         self.init_candidates()
         self.init_preview()
         self.init_files(mod, MOD)
+        self.init_versions()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
 
@@ -199,6 +201,8 @@ class Desk(CandidateSession, FileMenu):
             return
         if not self.may_leave():
             return
+        self.recovery.retire()
+        self.recovery.close()
         self.closed = True
         self.future = None
         self.stop()
@@ -450,14 +454,16 @@ class Desk(CandidateSession, FileMenu):
         elif self.preview:
             preview_panel.draw_panel(self, COLORS)
         else:
-            self.txt(S + 18, 79, "✦", MINT, 19)
-            self.txt(
-                S + 43,
-                78,
-                "一起写歌" if not self.control else "Composer",
-                INK,
-                15,
-                True,
+            self.button(
+                S + 16,
+                63,
+                min(122, P - 180),
+                30,
+                f"创作历史  ·  {len(self.versions.nodes)}",
+                self.show_history,
+                UP,
+                MINT,
+                12,
             )
             if not self.control:
                 self.button(
@@ -1131,6 +1137,10 @@ class Desk(CandidateSession, FileMenu):
     def edit(self, index, value):
         if self.preview or self.busy:
             return
+        if NAMES[self.role] in self.protected:
+            self.status = "该轨道已锁定，请在右侧锁轨菜单解锁。"
+            self.draw()
+            return
         if any(
             x["id"] == self.sel
             and x["field"] == ("pitch" if index == 3 else "velocity")
@@ -1146,11 +1156,19 @@ class Desk(CandidateSession, FileMenu):
         if d != self.doc:
             self.commit(d)
 
-    def commit(self, d, status="已编辑"):
+    def commit(self, d, status="已编辑", version=None):
         self.stop()
-        self.past.append(self.doc)
+        if version:
+            if len(self.versions.nodes) >= 4095:
+                self.status = "请先清理历史记录或从历史中导出独立工程。"
+                self.draw()
+                return
+            self.versions.ensure(self.snapshot(), "改稿前的编辑")
+        self.past.append((self.snapshot(), self.versions.head, False))
         self.redos.clear()
         self.doc = d
+        if version:
+            self.record(version)
         self.sync_length()
         self.status = status
         self.draw()
@@ -1162,8 +1180,27 @@ class Desk(CandidateSession, FileMenu):
         a, b = (self.redos, self.past) if redo else (self.past, self.redos)
         if a and not self.preview and not self.busy:
             self.stop()
-            b.append(self.doc)
-            self.doc = a.pop()
+            state, head, full = a[-1]
+            if full:
+                state = self.trusted(state)
+                if state is None:
+                    return
+            b.append((self.snapshot(), self.versions.head, full))
+            a.pop()
+            if full:
+                self.apply_state(state)
+            else:
+                self.doc = state["score"]
+            if head in self.versions.nodes:
+                self.versions.head = head
+            if (
+                self.path is None
+                and not self.explicit_history
+                and not self.past
+                and self.snapshot() == self.saved
+                and not any(self.doc[r] for r in NAMES)
+            ):
+                self.history_changed = False
             self.sync_length()
             self.sel = None
             self.fit(False)
@@ -1284,6 +1321,7 @@ class Desk(CandidateSession, FileMenu):
             return
         if self.manager and not self.guard_adopt():
             return
+        info = self.version_info()
         candidate = deepcopy(self.preview) if self.manager else self.preview
         self.end_preview(restore=False)
         self.c.focus_set()
@@ -1298,7 +1336,7 @@ class Desk(CandidateSession, FileMenu):
             else f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
         )
         self.head = self.span[0]
-        self.commit(candidate, self.message)
+        self.commit(candidate, self.message, version=info)
 
     def cancel(self):
         if self.inline:
@@ -1325,12 +1363,16 @@ class Desk(CandidateSession, FileMenu):
         self.prewarm()
         self.draw()
 
-    def export(self, kind):
+    def export(self, kind, source=None, parent=None):
+        state = source or dict(
+            score=self.active(), bpm=self.bpm, mute=self.mute, rack=self.rack
+        )
         if self.export_job:
             self.status = "正在导出，请稍候"
             self.draw()
             return
         dest = filedialog.asksaveasfilename(
+            parent=parent or self.root,
             defaultextension="." + kind,
             initialfile=self.title + "." + kind,
             filetypes=[(kind.upper(), "*." + kind)],
@@ -1339,16 +1381,16 @@ class Desk(CandidateSession, FileMenu):
             return
         try:
             if kind == "mid":
-                audio.midi(Path(dest), self.active(), self.bpm)
+                audio.midi(Path(dest), state["score"], state["bpm"])
             else:
                 self.export_job = self.render_pool.submit(
                     host.render,
                     Path(dest),
-                    self.active(),
-                    self.bpm,
-                    self.mute.copy(),
+                    state["score"],
+                    state["bpm"],
+                    state["mute"].copy(),
                     0,
-                    self.rack,
+                    state["rack"],
                 )
                 self.status = "正在导出 WAV…"
 
@@ -1377,7 +1419,9 @@ class Desk(CandidateSession, FileMenu):
 if __name__ == "__main__":
     root = tk.Tk()
     desk = Desk(root)
-    if "--multi-demo" in sys.argv:
+    if "--history-demo" in sys.argv:
+        root.after_idle(desk.start_demo)
+    elif "--multi-demo" in sys.argv:
         desk.title = "First Light · 多方案"
         desk.control = 20
         desk.span = (32, 48)
@@ -1392,4 +1436,6 @@ if __name__ == "__main__":
         desk.role = NAMES.index("drums")
         desk.saved = desk.snapshot()
         root.after_idle(lambda: desk.prompt("生成电子舞曲编配"))
+    else:
+        root.after_idle(desk.offer_recovery)
     root.mainloop()

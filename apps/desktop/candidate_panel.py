@@ -277,11 +277,15 @@ def matrix(d, x, w, colors):
             earlier = on and uid != d.take(key).uid
             old |= earlier
             marked = on and r in take.params["adjusted"]
+            partial = on and any(
+                r in m["tracks"] for m in take.params.get("regions", [])
+            )
             label = (
                 ("● " if on else "")
                 + key
                 + ("*" if earlier else "")
                 + ("+" if marked else "")
+                + ("·段" if partial else "")
             )
             choice(
                 d,
@@ -337,10 +341,16 @@ def draw_panel(d, colors):
     active = "A" if d.before else d.selected
     mixed = d.selected == "M"
     half = (w - 6) / 2
-    choice(
-        d, x, 65, half, "候选方案", lambda: d.select_take(d.last_card), not mixed, 30
-    )
-    choice(d, x + half + 6, 65, half, "自由组合", d.show_mix, mixed, 30)
+    step = (w + 4) / 4
+    for j, (title, action, on) in enumerate(
+        (
+            ("候选方案", lambda: d.select_take(d.last_card), not mixed),
+            ("自由组合", d.show_mix, mixed),
+            ("局部组合", d.show_regions, False),
+            ("帮我选", d.show_recommendations, False),
+        )
+    ):
+        choice(d, x + step * j, 65, step - 4, title, action, on, 30)
     letters = list(d.manager.versions) + ["M"]
     step = (w + 5) / len(letters)
     for i, key in enumerate(letters):
@@ -388,7 +398,11 @@ def draw_panel(d, colors):
         matrix(d, x, w, colors)
     else:
         cards(d, x, w)
-    name = "组合" if mixed else d.selected + " · " + d.take().name
+    name = (
+        ("组合 · 含局部片段" if d.take().params.get("regions") else "组合")
+        if mixed
+        else d.selected + " · " + d.take().name
+    )
     d.txt(
         x,
         h - 80,

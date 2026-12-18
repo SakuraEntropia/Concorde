@@ -121,6 +121,10 @@ class CombinationEngine:
             score["harmony"] = deepcopy(source.score["harmony"])
         params = deepcopy(self.current.params)
         params["sources"][role] = (source.label, source.uid)
+        if "regions" in params:
+            for edit in params["regions"]:
+                edit["tracks"] = [r for r in edit["tracks"] if r != role]
+            params["regions"] = [m for m in params["regions"] if m["tracks"]]
         params["adjusted"] = [r for r in params["adjusted"] if r != role]
         return self._draft(score, params)
 

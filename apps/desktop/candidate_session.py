@@ -350,6 +350,11 @@ class CandidateSession(PreviewEngine):
 
     def saved_menu(self):
         menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(
+            label="将当前组合收藏到创作历史",
+            command=lambda: self.pin_take(self.manager.mix.current),
+        )
+        menu.add_separator()
         if not self.manager.saved:
             menu.add_command(label="点击 ☆ 保存本轮方案或组合", state="disabled")
         for i, take in enumerate(self.manager.saved.values(), 1):
