@@ -91,7 +91,11 @@ class Output:
         elif self.player:
             if self.player.poll() is None:
                 self.player.terminate()
-                self.player.wait(timeout=2)
+                try:
+                    self.player.wait(timeout=0.3)
+                except subprocess.TimeoutExpired:
+                    self.player.kill()
+                    self.player.wait()
             self.player = None
 
     def start(self, path, loop):

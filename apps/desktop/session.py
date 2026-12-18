@@ -13,10 +13,22 @@ SAMPLE = ROOT / "compiler" / "examples" / "peak.json"
 NAMES = ("upper", "lower")
 
 
+class RequestIssue(ValueError):
+    """Approved short instruction for the artist."""
+
+
+class Rejected(ValueError):
+    def __init__(self, kind, hint, feedback=None):
+        super().__init__(hint)
+        self.kind = kind
+        self.hint = hint
+        self.feedback = feedback
+
+
 def compile_score(data, mode="pair"):
     node = shutil.which("node")
     if not node:
-        raise ValueError("请安装 Node.js 24 并将 node 加入 PATH")
+        raise RequestIssue("请安装 Node.js 24 后重新启动工作台。")
     result = subprocess.run(
         [node, str(CLI), mode, "-"],
         input=json.dumps(data, ensure_ascii=False),
@@ -64,14 +76,14 @@ def theory(modern):
 def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
     q = request.lower().strip()
     if len(q) > 128:
-        raise ValueError("请将指令缩短至 128 字以内。")
+        raise RequestIssue("请将指令缩短至 128 字以内。")
     if not q:
-        raise ValueError("请输入改写要求")
+        raise RequestIssue("请输入改写要求")
     if any(s in q for s in ("别", "不要", "禁止", "不许", "not ")):
-        raise ValueError("本地模式尚不能可靠解析否定句，请用锁定功能保护音符。")
+        raise RequestIssue("请先锁定要保留的音符，再描述想改的部分。")
     a, b = span
     if not 0 <= a < b <= 16:
-        raise ValueError("选区无效")
+        raise RequestIssue("选区无效")
     local = {"lengthQN": b - a, "locks": []}
     for name in NAMES:
         local[name] = [[n[0], n[1] - a, *n[2:]] for n in doc[name] if a <= n[1] < b]
@@ -87,7 +99,7 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
         inv = "倒影" in q or "invert" in q
         k = min(2, len(local["upper"]), len(local["lower"]))
         if k < 2:
-            raise ValueError("至少需要两个源音与两个回答音")
+            raise RequestIssue("至少需要两个源音与两个回答音")
         # Match a delayed answer to the existing lower rhythm. Leave earlier notes untouched.
         start = local["upper"][0][1] + 1
         local["lower"] = [n for n in local["lower"] if n[1] >= start]
@@ -124,13 +136,21 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
             ps = [p + step for p in ps]
             explanation = f"移调 {step:+d} 半音，保留节奏与力度。"
         else:
-            raise ValueError("可用指令有模仿、倒影、最高点摩擦、逆行、上移 2 半音。")
+            raise Rejected(
+                "unmapped", "试试模仿、倒影、最高点摩擦、逆行或上移 2 半音。"
+            )
         for n, p in zip(seq, ps):
             n[3] = p
     result = compile_score(local)
     if "lower" not in result:
         c = next((x for x in result["checks"] if x["status"] != "pass"), {"id": "SYS"})
-        raise ValueError(c["id"] + " · 请检查锁、进入位置和解决拍。最高音需保持两拍。")
+        hint = {
+            "SYS-003": "选区里有锁定音，原稿已保留。可以换一个选区。",
+            "EXC-003": "请让最高音保持两拍，并给低声部留出下一拍。",
+            "EXC-002": "可以缩小选区，只保留一次靠近的机会。",
+            "MOT-001": "请在选区内给回答声部多留一拍。",
+        }.get(c["id"], "这个选区暂时无法这样改写，试试扩大选区。")
+        raise Rejected("pair", hint, result)
     pitches = {
         n[0]: n[3] for n in (result["lower"] if target == "lower" else local["upper"])
     }
@@ -138,18 +158,20 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
     for n in out[target]:
         n[3] = pitches.get(n[0], n[3])
         if not 36 <= n[3] <= 84:
-            raise ValueError("音域超出 C2–C6，请减小移调距离。")
+            raise RequestIssue("音域超出 C2–C6，请减小移调距离。")
     for lock in doc["locks"]:
         if lock["field"] == "pitch" and any(
             n[0] == lock["id"] and n[3] != lock["value"] for r in NAMES for n in out[r]
         ):
-            raise ValueError("改动与手工音高锁冲突。")
+            raise RequestIssue("改动与手工音高锁冲突。")
     if out == doc:
-        raise ValueError("选区已符合指令。")
+        raise RequestIssue("选区已符合指令。")
     report = compile_score(
         {"lengthQN": 16, "parts": {r: out[r] for r in NAMES}, "theory": theory(modern)},
         "analyze",
     )
     if report["verdict"] in ("fail", "unknown"):
-        raise ValueError("候选未通过硬约束。")
+        raise Rejected(
+            "score", "这次改写会影响受保护的音符，原稿已保留。", report["llm"]
+        )
     return out, target, explanation, report

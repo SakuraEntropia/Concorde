@@ -4,13 +4,13 @@
 
 Concorde explores how a musical idea can survive a change to the score. A composer can ask for a second voice to imitate a motif, keep a particular note fixed, or move a deliberate clash when the melody reaches a new high point.
 
-The [Windows and macOS desktop prototype](apps/desktop/README.md) edits two voices and calls the [offline rule compiler](compiler/THEORY.md). The current command vocabulary is local and deterministic. Model training is a separate research track.
+The [Windows and macOS desktop prototype](apps/desktop/README.md) edits two voices and calls the [offline rule compiler](compiler/THEORY.md). Quick edits run locally. An optional local Ollama adapter can propose bounded pitch edits. Model training is a separate research track.
 
 ## 打开工作台
 
 需要 Node.js 24 和带 Tk 的 Python 3.10+。在仓库根目录运行 **npm start**，也可使用 Windows 的 Concorde.bat 或 macOS 的 Concorde.command。无需下载训练集。
 
-选择「最高点只碰一次小二度」，观察第 5 拍的低声部从 E4 移到 B4。试听 A/B 后采纳，再撤销。按 Ctrl+K 或 ⌘K 改写选区。双轨导出用 MIDI，试听混音用 WAV。
+普通模式直接应用单次改写，可撤销。切到专业模式后选择「最高点只碰一次小二度」，观察第 5 拍的低声部从 E4 移到 B4。试听 A/B 后采纳或放弃。按 Ctrl+K 或 ⌘K 改写选区，点时间与音高旁的加减按钮缩放卷帘。详见[操作说明](apps/desktop/README.md)。
 
 ## 项目结构
 
