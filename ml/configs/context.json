@@ -1,0 +1,7 @@
+{
+  "key": "C:maj",
+  "source": [74,77,76],
+  "sourceHarmony": ["G:7","G:7","C:maj"],
+  "targetHarmony": ["E:7","E:7","A:min"],
+  "candidates": {"kernel":[74,77,76],"intervals":[71,74,73],"shell":[71,74,72]}
+}

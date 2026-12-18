@@ -79,30 +79,8 @@ export function describe(notes,length) {
   return result;
 }
 
-const pcs = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
-const templates = {
-  maj:[0,4,7],min:[0,3,7],dim:[0,3,6],aug:[0,4,8],sus2:[0,2,7],sus4:[0,5,7],
-  maj6:[0,4,7,9],min6:[0,3,7,9],7:[0,4,7,10],maj7:[0,4,7,11],min7:[0,3,7,10],
-  hdim7:[0,3,6,10],dim7:[0,3,6,9],minmaj7:[0,3,7,11],
-  9:[0,4,7,10,14],maj9:[0,4,7,11,14],min9:[0,3,7,10,14],min11:[0,3,7,10,14,17]
-};
-function degree(s) {
-  const m=/^([b#]?)([1-9]|1[0-3])$/.exec(s);
-  return m ? [0,2,4,5,7,9,11][(+m[2]-1)%7]+({b:-1,'':0,'#':1})[m[1]] : null;
-}
-
-// The extra numeric annotation can denote the inversion bass. Parse the label itself.
-export function chord(label) {
-  const m=/^([A-G])([b#]?):([a-z0-9]+)(?:\(([^)]+)\))?(?:\/(.+))?$/.exec(label);
-  if (!m || !Object.hasOwn(templates,m[3])) return null;
-  const root=(pcs[m[1]]+({b:-1,'':0,'#':1})[m[2]]+12)%12;
-  const extras=m[4]?.split(',').map(degree)??[];
-  const bass=degree(m[5]??'1');
-  if (extras.includes(null) || bass===null) return null;
-  return {root, bass:(root+bass+12)%12,
-    tones:[...new Set([...templates[m[3]],...extras].map(d=>(root+d+12)%12))]};
-}
-
+import {chord} from './src/core/harmony.mjs';
+export {chord};
 export function harmony(labels,keys) {
   if (!labels.chords) return null;
   let known=0, matches=0, changes=0, prev=null, classified=0;

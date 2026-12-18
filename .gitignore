@@ -1,1 +1,15 @@
 /.concorde-local/
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+.env
+.env.*
+node_modules/
+.build/
+.checkpoints/
+ml/runs/
+datasets/raw/
+datasets/processed/
+*.safetensors
+*.ckpt

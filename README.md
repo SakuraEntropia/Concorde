@@ -4,7 +4,35 @@
 
 Concorde explores how a musical idea can survive a change to the score. A composer can ask for a second voice to imitate a motif, keep a particular note fixed, or move a deliberate clash when the melody reaches a new high point.
 
-The runnable component is the **Music Rule Compiler v0.1**, an offline Node.js prototype. It extracts musical features, applies explicit rules and prepares structured JSON for a language model. The desktop workstation is still in design.
+The [Windows and macOS desktop prototype](apps/desktop/README.md) edits two voices and calls the [offline rule compiler](compiler/THEORY.md). The current command vocabulary is local and deterministic. Model training is a separate research track.
+
+## 打开工作台
+
+需要 Node.js 24 和带 Tk 的 Python 3.10+。在仓库根目录运行 **npm start**，也可使用 Windows 的 Concorde.bat 或 macOS 的 Concorde.command。无需下载训练集。
+
+选择「最高点只碰一次小二度」，观察第 5 拍的低声部从 E4 移到 B4。试听 A/B 后采纳，再撤销。按 Ctrl+K 或 ⌘K 改写选区。双轨导出用 MIDI，试听混音用 WAV。
+
+## 项目结构
+
+| 目录 | 负责内容 |
+|---|---|
+| [apps/desktop](apps/desktop) | 跨平台桌面编辑、试听、快捷键、MIDI 与音频导出 |
+| [compiler](compiler) | Node.js 乐谱内核、四大件、现代音乐层、模型反馈与回归测试 |
+| [datasets](datasets) | 团队数据集版本、来源清单与先验快照 |
+| [pipelines/data](pipelines/data) | 语料读取、统计与规则数据构建 |
+| [ml](ml) | 评测配置、动机关系诊断和 LoRA 实验方案 |
+| [research](research) | 研究报告、配乐案例、原创音频、可复现实验 |
+| [docs](docs) | 模块边界、接口草案、输入与评测设计 |
+| [experiments](experiments) | 尚未并入主线的独立实验 |
+
+~~~sh
+npm test
+npm run demo
+npm run eval
+python3 -m unittest discover -s apps/desktop
+~~~
+
+Windows 可将最后一行的 python3 换成 py -3。
 
 [Compiler guide](compiler/README.md) · [Test results](compiler/RESULTS.md) · [LLM packet examples](compiler/examples/README.md) · [Dataset](datasets/symbolic-music-dataset-v1/README.md)
 
@@ -75,13 +103,13 @@ The [compiler guide](compiler/README.md) covers data setup and CLI options. The 
 
 | 文件 | 已有内容 | 仍缺什么 |
 |---|---|---|
-| [Score.swift](Sources/Score.swift) | 四小节、三条单声部轨、八分网格、局部变换和有限对位搜索 | 有理拍位、持续引用关系、可替换的和声与调式语境 |
-| [Harness.swift](Sources/Harness.swift) | 作用域与锁检查、音程提醒、时值提示、最多三轮模型反馈草稿 | 风格规则编译、意图例外、完整特征报告和集成验证 |
-| [Render.swift](Sources/Render.swift) | 合成预听、分轨 MIDI 与立体声 WAV 编码 | 实时音频图和宿主回读 |
-| [Studio.swift](Sources/Studio.swift) | 编辑状态、预览、撤销、模型请求与文件读写草稿 | 端到端测试、工程迁移和模型验证 |
-| [Workbench.swift](Sources/Workbench.swift) | 原生走带、轨道、标尺与卷帘视图片段 | 应用入口、编辑器装配、指令栏和快捷键接线 |
+| [Score.swift](experiments/macos-swift/Sources/Score.swift) | 四小节、三条单声部轨、八分网格、局部变换和有限对位搜索 | 有理拍位、持续引用关系、可替换的和声与调式语境 |
+| [Harness.swift](experiments/macos-swift/Sources/Harness.swift) | 作用域与锁检查、音程提醒、时值提示、最多三轮模型反馈草稿 | 风格规则编译、意图例外、完整特征报告和集成验证 |
+| [Render.swift](experiments/macos-swift/Sources/Render.swift) | 合成预听、分轨 MIDI 与立体声 WAV 编码 | 实时音频图和宿主回读 |
+| [Studio.swift](experiments/macos-swift/Sources/Studio.swift) | 编辑状态、预览、撤销、模型请求与文件读写草稿 | 端到端测试、工程迁移和模型验证 |
+| [Workbench.swift](experiments/macos-swift/Sources/Workbench.swift) | 原生走带、轨道、标尺与卷帘视图片段 | 应用入口、编辑器装配、指令栏和快捷键接线 |
 
-技术文档中的 C++ / JUCE 是早期方案，当前草稿使用 Swift、SwiftUI 与 AVFoundation。LoRA 尚未训练。真实录音输入、曲线融合、自由指令和 DAW 实时连接仍是设计目标。
+技术文档中的 C++ / JUCE 是早期方案，现在的跨平台桌面原型使用 Tk 与 Node.js，Swift 草稿作为实验存档。LoRA 尚未训练。真实录音输入、曲线融合、自由指令和 DAW 实时连接仍是设计目标。
 
 ## 复核研究
 

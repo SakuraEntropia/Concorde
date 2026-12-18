@@ -1,0 +1,12 @@
+{
+  "name": "concorde",
+  "private": true,
+  "version": "0.2.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node apps/desktop/start.mjs",
+    "test": "node --test compiler/compiler.test.mjs compiler/test/theory.test.mjs",
+    "demo": "node compiler/cli.mjs analyze compiler/examples/modern.json",
+    "eval": "node ml/evaluation/context.mjs"
+  }
+}

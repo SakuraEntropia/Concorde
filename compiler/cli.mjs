@@ -1,3 +1,4 @@
+import {analyzeDocument} from './src/compiler.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -8,12 +9,13 @@ import {generation,feedback,policyFor,withCandidate,replay,checkClip} from './ru
 
 const local=fileURLToPath(new URL('../.concorde-local/',import.meta.url));
 const str={type:'string'};
-const json=file=>JSON.parse(readFileSync(file,'utf8'));
+const json=file=>JSON.parse(readFileSync(file==='-'?0:file,'utf8'));
 const {positionals:[cmd,arg],values:opts}=parseArgs({allowPositionals:true,
   options:{data:str,out:str,policy:str,candidate:str,patch:str,save:str}});
 const data=opts.data??join(local,'Symbolic-Music-Dataset-V1.0','data');
 
 async function run() {
+  if (cmd==='analyze') return analyzeDocument(json(arg));
   if (cmd==='pair') return compilePair(json(arg));
   if (cmd==='scan') {
     if (opts.policy||opts.candidate||opts.patch) throw Error('scan uses the baseline profile only');
@@ -22,7 +24,7 @@ async function run() {
     return {out,clips,eventRows,splits};
   }
   if (!['features','generate','review'].includes(cmd)||!arg)
-    throw Error('Expected scan | pair FILE | features ID | generate ID | review ID');
+    throw Error('Expected analyze FILE | scan | pair FILE | features ID | generate ID | review ID');
   let clip=await findClip(data,arg);
   const policy=opts.policy?json(opts.policy):policyFor(clip.task);
   if (cmd==='generate') {

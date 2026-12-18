@@ -1,3 +1,4 @@
+import {inspect} from './src/compiler.mjs';
 import {createHash} from 'node:crypto';
 import {tasks,attack,qn,columns,event,validPitch,byTime,readEvents} from './score.mjs';
 import {describe,clearance,chord} from './features.mjs';
@@ -25,6 +26,7 @@ export function validatePolicy(task,policy) {
   const out=tasks.get(task).output;
   if (!policy || typeof policy!=='object'||Array.isArray(policy)) throw Error('Expected a policy object');
   for (const [name,r] of Object.entries(policy)) {
+    if(name==='theory')continue;
     if (!['soft','hard'].includes(r.severity)) throw Error('Set hard or soft severity for '+name);
     if (name==='clearance' && task==='melody_to_keys' && Number.isInteger(r.min) && r.min>=0) continue;
     if (name==='chordEntry' && task==='melody_to_keys') continue;
@@ -87,7 +89,14 @@ export function checkClip(clip,policy=policyFor(clip.task)) {
     checks.push(check('RHY-002',severity,{role,min,max,unit:'attacks/QN'},
       actual<min||actual>max?[{actual}]:[],!!ns.length));
   }
-  return {verdict:verdict(checks),checks};
+  const result={verdict:verdict(checks),checks};
+  if(policy.theory){
+    const task=tasks.get(clip.task);
+    const select=Object.fromEntries([...task.input,...task.output].map(r=>[r,parts[r]??[]]));
+    result.theory=inspect(select,length,policy.theory);
+    result.verdict=['fail','unknown','advisory','pass'].find(v=>v===result.verdict||v===result.theory.verdict);
+  }
+  return result;
 }
 
 // Build model input from an allowlist. Even the revision hash excludes target notes.
@@ -101,6 +110,10 @@ export function generation(clip,policy=policyFor(clip.task)) {
   }
   const context={task:clip.task,lengthQN:qn(clip.length),tempoQN_BPM:clip.tempo,
     style:clip.style,eventColumns:columns,tieBits:'1 carry-in, 2 carry-out',visible};
+  if(policy.theory){
+    const sources=Object.fromEntries(input.map(r=>[r,clip.parts[r]??[]]));
+    context.musicFeatures=inspect(sources,clip.length,policy.theory).features;
+  }
   if (policy.chordEntry) {
     context.suppliedChanges=changes(clip);
     if (!context.suppliedChanges.some(c=>c.tones)) throw Error('HAR-001 missing supplied chords');
@@ -132,6 +145,10 @@ export function feedback(clip,policy=policyFor(clip.task),report=checkClip(clip,
   const base={schema:version,mode:'review',task:clip.task,revision:identity(clip,policy),observed,
     verdict:report.verdict,policy,diagnostics:report.checks.map(({evidence,...c})=>
       ({...c,count:evidence.length,first:evidence[0]??null}))};
+  if(report.theory){
+    base.theory={...report.theory,llm:{...report.theory.llm,
+      allowedRoles:tasks.get(clip.task).output,preserveRoles:tasks.get(clip.task).input}};
+  }
   if (!problem) return base;
   if (problem.id==='HAR-001')
     return {...base,action:'Check chord-entry pitch classes against supplied changes.',changes:changes(clip)};

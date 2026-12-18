@@ -2,30 +2,8 @@
 import {qn,validPitch,tick,readEvents,shape,slices,attack,columns,event} from './score.mjs';
 import {version,revision,check,verdict} from './rules.mjs';
 
-export function relations(upper,lower) {
-  const vertical=[],transitions=[];
-  let prev=null;
-  for (const {at,end,active:[[u],[l]]} of slices(upper,lower)) {
-    if (!u||!l) {prev=null; continue;}
-    const gap=Math.abs(u.pitch-l.pitch);
-    const now={atQN:qn(at),endQN:qn(end),upper:u.id,lower:l.id,
-      pitches:[u.pitch,l.pitch],gap,intervalClass:gap%12,crossed:u.pitch<l.pitch};
-    vertical.push(now);
-    if (prev) {
-      const a=u.pitch-prev.pitches[0], b=l.pitch-prev.pitches[1];
-      const motion=!a&&!b?'static':!a||!b?'oblique':a*b<0?'contrary':a===b?'parallel':'similar';
-      const family=g=>g%12===7?'fifth':g>0&&g%12===0?'octave':null;
-      const perfect=a*b>0 && family(gap);
-      transitions.push({from:[prev.upper,prev.lower],to:[u.id,l.id],atQN:qn(at),motion,
-        steps:[a,b],overlap:u.pitch<prev.pitches[1]||l.pitch>prev.pitches[0],
-        parallel:perfect && perfect===family(prev.gap)?perfect:null,
-        direct:perfect && perfect!==family(prev.gap)?perfect:null});
-    }
-    prev=now;
-  }
-  return {vertical,transitions};
-}
-
+import {relations} from './src/core/counterpoint.mjs';
+export {relations};
 function anchorTime(anchor,upper) {
   if (anchor.kind==='beat') return tick(anchor.atQN);
   if (anchor.kind==='event') return upper.find(n=>n.id===anchor.id)?.at;
@@ -40,7 +18,7 @@ function result(doc,checks,extra={}) {
   return {schema:version,revision:revision(doc),verdict:status,checks,patch:[],...extra};
 }
 
-export function compilePair(doc) {
+function realize(doc) {
   const ids=new Set(), length=tick(doc.lengthQN);
   if (length<=0) throw Error('SYS-001 invalid length');
   const upper=readEvents(doc.upper,'upper',length,ids);
@@ -133,4 +111,16 @@ export function compilePair(doc) {
   const patch=candidate.flatMap((n,i)=>n.pitch===lower[i].pitch?[]:[{id:n.id,field:'pitch',
     before:lower[i].pitch,after:n.pitch,source:assignments.get(n.id).source}]);
   return result(doc,checks,{...details,patch,columns,lower:candidate.map(event)});
+}
+
+import {inspect} from './src/compiler.mjs';
+export function compilePair(doc) {
+  const base=realize(doc);
+  if(!doc.theory||!base.lower)return base;
+  const ids=new Set(),length=tick(doc.lengthQN);
+  const parts={upper:readEvents(doc.upper,'upper',length,ids),lower:readEvents(base.lower,'lower',length,ids)};
+  const theory=inspect(parts,length,doc.theory);
+  const result={...base,theory,verdict:theory.verdict};
+  if(['fail','unknown'].includes(theory.verdict)){result.patch=[];delete result.lower}
+  return result;
 }

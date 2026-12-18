@@ -1,0 +1,15 @@
+{
+  "lengthQN": 8,
+  "parts": {
+    "upper": [["u1",0,1,62,90,0],["u2",1,1,65,90,0],["u3",2,2,64,85,0],["u4",4,1,59,85,0],["u5",5,1,62,85,0],["u6",6,2,61,90,0]],
+    "lower": [["l1",0,2,43,74,0],["l2",2,2,48,74,0],["l3",4.5,1.5,40,99,0],["l4",6,2,45,74,0]]
+  },
+  "theory": {
+    "key":"C:maj",
+    "chords":[[0,2,"G:7"],[2,4,"C:maj"],[4,6,"E:7"],[6,8,"A:min"]],
+    "sections":[[0,4,"A"],[4,8,"A"]],
+    "instruments":{"upper":{"range":[55,79],"voices":1},"lower":{"range":[36,60],"voices":1}},
+    "policy":{"harmony.outside":"soft","modern.offbeat":"soft"},
+    "intentional":[{"rule":"harmony.outside","id":"u6","atQN":6,"reason":"保留移调后的大三度与小三和弦之间的色彩冲突"}]
+  }
+}

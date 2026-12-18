@@ -2,7 +2,7 @@
 
 **v0.2 · 架构提案**　目标是独立安装、连接音频设备和 MIDI 乐器、可录可编可演奏的桌面应用。首个验证平台暂选 macOS。下述库、格式与性能预算均待试验，未安装依赖或完成集成。
 
-**当前进展**　早期原型使用 SwiftUI 与 AVFoundation，C++ / JUCE 仍是候选。接口以[架构提案](docs/architecture.md)为准，代码实际覆盖范围见[项目首页](README.md)。
+**当前进展**　Windows 与 macOS 现共用 [Tk 桌面原型](apps/desktop/README.md)和 [Node.js 编译器](compiler/THEORY.md)。早期 SwiftUI 草稿已归档，C++ / JUCE 仍是后续实时内核候选。接口以[架构提案](docs/architecture.md)为准，代码实际覆盖范围见[项目首页](README.md)。
 
 ## 1. 工作台和音频线路
 
