@@ -1,0 +1,191 @@
+"""Fail closed on invalid data. Musical advice is always optional."""
+
+from copy import deepcopy
+from dataclasses import dataclass
+
+import projects
+from arrangement import CHORDS, LABELS
+from session import ROLES, RequestIssue, review
+from variation_generator import protected_notes
+
+
+@dataclass(frozen=True)
+class Advice:
+    role: str
+    event: str
+    beat: float
+    pitch: int
+    text: str
+    suggested: int | None
+
+
+@dataclass(frozen=True)
+class Validation:
+    errors: tuple = ()
+    advice: tuple = ()
+    verdict: str = "unchecked"
+
+    @property
+    def ok(self):
+        return not self.errors and self.verdict in ("pass", "advisory")
+
+
+def data_error(base, score, intent):
+    if any(base.get(k) != score.get(k) for k in ("lengthQN", "sections", "genre")):
+        return "长度或段落结构不一致，请重新选择来源。"
+    if base["locks"] != score.get("locks"):
+        return "音符锁已发生变化，请恢复原版。"
+    try:
+        projects.validate(
+            dict(
+                schema=projects.SCHEMA,
+                score=deepcopy(score),
+                bpm=intent.bpm,
+                modern=intent.modern,
+                control=0,
+                loop=False,
+                mute=[False] * len(ROLES),
+            )
+        )
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return "音符时间、音高、重叠或锁定数据有误。请重新选择来源。"
+    if not 0 <= intent.span[0] < intent.span[1] <= base["lengthQN"]:
+        return "选区超出工程范围。"
+    for role, name in zip(ROLES, LABELS, strict=True):
+        if role not in intent.tracks and score[role] != base[role]:
+            return f"{name}受保护，不能修改。"
+        if sorted(protected_notes(score, intent, role)) != sorted(
+            protected_notes(base, intent, role)
+        ):
+            return f"{name}有锁定音或选区外音符被改动。"
+    a, b = intent.span
+    for i, (old, new) in enumerate(zip(base["harmony"], score["harmony"], strict=True)):
+        if old != new and (
+            "keys" not in intent.tracks or not a <= 4 * i < 4 * i + 4 <= b
+        ):
+            return "选区外或受保护的和声计划被改动。"
+    return ""
+
+
+def suggestions(base, score, intent, report):
+    """Check sustaining notes too. Restrict advice to the auditioned interval."""
+    a, b = intent.span
+    changed = {r for r in ROLES if base[r] != score[r]}
+    warnings = {
+        f.get("id"): f
+        for f in report["findings"]
+        if f["status"] == "warning" and f.get("id")
+    }
+    locked = {lock["id"] for lock in score["locks"]}
+    sounding = {r: {} for r in ("upper", "lower", "bass")}
+    for r, beats in sounding.items():
+        for _, t, d, p, _, _ in score[r]:
+            for tick in range(int(t * 4), int((t + d) * 4)):
+                beats[tick] = p
+    result = []
+    for role, name in zip(ROLES[:-1], LABELS[:-1], strict=True):
+        if (
+            not changed.intersection((role, "upper", "keys", "bass", "lower"))
+            and base["harmony"] == score["harmony"]
+        ):
+            continue
+        for ident, t, d, p, _, _ in score[role]:
+            if t + d <= a or t >= b:
+                continue
+            ticks = range(int(max(t, a) * 4), int(min(t + d, b) * 4))
+
+            def pitches(r, ticks=ticks):
+                return {sounding[r][tick] for tick in ticks if tick in sounding[r]}
+
+            melody = pitches("upper")
+            floor = pitches("bass")
+            tones = {x % 12 for x in CHORDS[score["harmony"][int(t // 4)]][1]}
+            message = ""
+            expected = None
+            priority = 0
+            if (
+                role != "upper"
+                and any(abs(p - m) in (1, 11, 13) for m in melody)
+                and d >= 0.5
+            ):
+                message = f"{name}与主旋律靠得很近，可能有摩擦。"
+            elif role == "lower" and melody and p >= min(melody):
+                message = "对位越过主旋律，可能盖住旋律。"
+            elif role == "bass" and pitches("lower") and p >= min(pitches("lower")):
+                message = "贝斯进入对位音区，低音可能不清楚。"
+            elif (
+                role in ("keys", "bass", "pluck")
+                and p % 12 not in tones
+                and (d >= 1 or t % 4 == 0)
+            ):
+                message = f"{name}与本小节的和弦不一致。"
+                priority = 1
+            elif role in changed and ident in warnings:
+                warning = warnings[ident]
+                expected = warning.get("actual", {}).get("expected")
+                if warning["rule"] == "harmony.tendency" and type(expected) is int:
+                    message = f"{name}的接法不常见，可以换一个音试试。"
+                elif warning["rule"] == "orchestration.range":
+                    message = f"{name}超出了常用演奏音区。"
+                priority = 2
+            if not message:
+                continue
+            candidate = None
+            if (
+                role in intent.tracks
+                and ident not in locked
+                and a <= t < t + d <= b
+                and not intent.exact
+            ):
+                options = [
+                    x
+                    for x in range(max(36, p - 12), min(84, p + 12) + 1)
+                    if x != p
+                    and x % 12 in tones
+                    and (
+                        role == "upper"
+                        or all(abs(x - m) not in (1, 11, 13) for m in melody)
+                    )
+                    and (
+                        role != "lower"
+                        or (all(x < m for m in melody) and all(x > k for k in floor))
+                    )
+                    and (role != "bass" or all(x < m for m in pitches("lower")))
+                    and (
+                        role != "keys"
+                        or all(
+                            n[3] != x or n[1] + n[2] <= t or n[1] >= t + d
+                            for n in score[role]
+                        )
+                    )
+                ]
+                if options:
+                    if expected is None:
+                        candidate = min(options, key=lambda x: abs(x - p))
+                    elif expected in options:
+                        candidate = expected
+            result.append(
+                (
+                    priority,
+                    candidate is None,
+                    Advice(role, ident, max(t, a), p, message, candidate),
+                )
+            )
+    return tuple(v[2] for v in sorted(result, key=lambda v: (v[0], v[1], v[2].beat)))
+
+
+def check(base, score, intent):
+    error = data_error(base, score, intent)
+    if error:
+        return Validation((error,))
+    try:
+        report = review(score, intent.modern)
+    except RequestIssue as err:
+        return Validation((str(err),))
+    except Exception:
+        return Validation(("音乐规则检查未完成，请重新选择后再试。",))
+    if report["verdict"] not in ("pass", "advisory"):
+        return Validation(
+            ("乐谱未通过规则检查，请重新选择来源。",), verdict=report["verdict"]
+        )
+    return Validation((), suggestions(base, score, intent, report), report["verdict"])

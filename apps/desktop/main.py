@@ -9,17 +9,18 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 import audio
+import candidate_panel
 import plugin_host as host
 import preview_panel
 from app_icon import set_icon
 from arrangement import LABELS as TRACKS
 from arrangement import demo, scope
 from assistant_engine import compose
+from candidate_session import CandidateSession
 from file_menu import FileMenu
 from form_view import show_form
 from orchestration import regions
 from plugin_panel import RackWindow
-from preview_engine import PreviewEngine
 from session import ROLES as NAMES
 from session import RequestIssue
 from song_form import AUTO, GENRES, ideas_for
@@ -45,7 +46,7 @@ def pitch(p):
     return "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split()[p % 12] + str(p // 12 - 1)
 
 
-class Desk(PreviewEngine, FileMenu):
+class Desk(CandidateSession, FileMenu):
     def __init__(self, root):
         self.root = root
         root.title("Concorde 0.6   /   First Light")
@@ -185,6 +186,7 @@ class Desk(PreviewEngine, FileMenu):
                 "<" + ("Command" if MAC else "Control") + "-" + key + ">",
                 lambda e, f=fn: f(),
             )
+        self.init_candidates()
         self.init_preview()
         self.init_files(mod, MOD)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -205,6 +207,7 @@ class Desk(PreviewEngine, FileMenu):
         self.cache.clear()
         self.clip_pool.shutdown(wait=True, cancel_futures=True)
         self.render_pool.shutdown(wait=True, cancel_futures=True)
+        self.cache.shutdown()
         self.tmp.cleanup()
         self.root.destroy()
 
@@ -442,7 +445,9 @@ class Desk(PreviewEngine, FileMenu):
         top, bot = self.top, self.bottom
         self.rect(S, 55, P, H - 79, PANEL)
         self.rect(S, 55, 1, H - 79, EDGE)
-        if self.preview:
+        if self.manager:
+            candidate_panel.draw_panel(self, COLORS)
+        elif self.preview:
             preview_panel.draw_panel(self, COLORS)
         else:
             self.txt(S + 18, 79, "✦", MINT, 19)
@@ -492,7 +497,9 @@ class Desk(PreviewEngine, FileMenu):
             self.txt(
                 S + P / 2,
                 122,
-                f"我来决定  {self.control}%" if self.control else "自动写完整首",
+                f"我来决定  {self.control}%"
+                if self.control
+                else ("选区内编配" if self.count else "自动写完整首"),
                 INK,
                 12,
                 True,
@@ -532,7 +539,11 @@ class Desk(PreviewEngine, FileMenu):
                     )
                 by = 345
             else:
-                names = scope(self.control, role)
+                names = [
+                    r
+                    for r in scope(self.control, role)
+                    if not self.count or r not in self.protected
+                ]
                 self.txt(
                     S + 18, 185, f"可修改 {len(names)} 轨  ·  试听后采纳", INK, 15, True
                 )
@@ -575,6 +586,8 @@ class Desk(PreviewEngine, FileMenu):
                         12,
                     )
                 by = 381
+            candidate_panel.selector(self, by)
+            by += 35
             if self.message:
                 self.txt(
                     S + 18,
@@ -620,7 +633,9 @@ class Desk(PreviewEngine, FileMenu):
                 y + boxh - 48,
                 96,
                 35,
-                "生成整首  ↑" if not self.control else "生成改稿  ↑",
+                f"生成 {self.count} 版  ↑"
+                if self.count
+                else ("生成整首  ↑" if not self.control else "生成改稿  ↑"),
                 self.send,
                 MINT,
                 BG,
@@ -693,6 +708,9 @@ class Desk(PreviewEngine, FileMenu):
         self.draw()
 
     def wheel(self, e, kind="scroll"):
+        if self.manager and e.x >= self.split and e.delta:
+            self.scroll_cards(-1 if e.delta > 0 else 1)
+            return "break"
         if (
             not self.top - 23 <= e.y < self.height - 24
             or e.x >= self.split
@@ -1138,6 +1156,9 @@ class Desk(PreviewEngine, FileMenu):
         self.draw()
 
     def undo(self, redo=False):
+        if self.manager and self.selected == "M" and not redo:
+            self.update_mix(self.manager.mix.undo)
+            return
         a, b = (self.redos, self.past) if redo else (self.past, self.redos)
         if a and not self.preview and not self.busy:
             self.stop()
@@ -1190,17 +1211,20 @@ class Desk(PreviewEngine, FileMenu):
         self.message = ""
         self.draw()
         original = self.doc
-        f = self.pool.submit(
-            compose,
-            original,
-            self.history,
-            NAMES[self.role],
-            self.span,
-            self.modern,
-            bool(self.control),
-            control=self.control,
-            genre=self.genre,
-        )
+        if self.count:
+            f = self.request_candidates()
+        else:
+            f = self.pool.submit(
+                compose,
+                original,
+                self.history,
+                NAMES[self.role],
+                self.span,
+                self.modern,
+                bool(self.control),
+                control=self.control,
+                genre=self.genre,
+            )
         self.future = f
 
         def done():
@@ -1225,6 +1249,9 @@ class Desk(PreviewEngine, FileMenu):
                     self.draw()
                     return
                 self.stop()
+                if self.count:
+                    self.start_candidates(edit)
+                    return
                 if self.control:
                     self.remember_monitor()
                 self.role = NAMES.index(edit.role)
@@ -1255,7 +1282,9 @@ class Desk(PreviewEngine, FileMenu):
     def accept(self):
         if not self.preview:
             return
-        candidate = self.preview
+        if self.manager and not self.guard_adopt():
+            return
+        candidate = deepcopy(self.preview) if self.manager else self.preview
         self.end_preview(restore=False)
         self.c.focus_set()
         if candidate == self.doc:
@@ -1265,7 +1294,7 @@ class Desk(PreviewEngine, FileMenu):
             return
         self.message = (
             "已采纳所选轨道，可撤销。"
-            if self.control
+            if self.control or self.count
             else f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
         )
         self.head = self.span[0]
@@ -1348,7 +1377,15 @@ class Desk(PreviewEngine, FileMenu):
 if __name__ == "__main__":
     root = tk.Tk()
     desk = Desk(root)
-    if "--ab-demo" in sys.argv:
+    if "--multi-demo" in sys.argv:
+        desk.title = "First Light · 多方案"
+        desk.control = 20
+        desk.span = (32, 48)
+        desk.role = NAMES.index("drums")
+        desk.count = 3
+        desk.saved = desk.snapshot()
+        root.after_idle(lambda: desk.prompt("让这段音乐更加震撼，但保留原来的旋律。"))
+    elif "--ab-demo" in sys.argv:
         desk.title = "First Light · A/B"
         desk.control = 40
         desk.span = (32, 48)

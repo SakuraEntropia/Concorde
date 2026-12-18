@@ -15,7 +15,7 @@ for (const [cmd,...flags] of commands) {
     const result=spawnSync(cmd,[...flags,'-m','pip','install','--only-binary=:all:','--upgrade','--target',target,'-r',deps],{stdio:'inherit'});
     process.exit(result.status??1);
   }
-  const args=process.argv.includes('--ab-demo') ? ['--ab-demo'] : [];
+  const args=process.argv.filter(arg=>['--ab-demo','--multi-demo'].includes(arg));
   const app=spawnSync(cmd,[...flags,main,...args],{stdio:'inherit'});
   process.exit(app.status??1);
 }
