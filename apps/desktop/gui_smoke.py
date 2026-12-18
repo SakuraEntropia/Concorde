@@ -5,6 +5,10 @@ import time
 from copy import deepcopy
 from unittest.mock import patch
 from main import Desk, MAC
+from session import ROLES
+import projects
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def smoke():
@@ -38,27 +42,62 @@ def smoke():
             button.event_generate(seq, x=x, y=y)
             root.update()
 
+    def slide(level):
+        m.c.event_generate(
+            "<ButtonPress-1>", x=int(m.split + 24 + 2.46 * m.control), y=150
+        )
+        for ev in ("<B1-Motion>", "<ButtonRelease-1>"):
+            m.c.event_generate(ev, x=round(m.split + 24 + 2.46 * level), y=150)
+        root.update()
+        assert m.control == level
+
     try:
         for width, height in [(1020, 650), (1350, 830)]:
             root.geometry(f"{width}x{height}")
             root.update()
-            if m.pro:
-                click(m.split + 164, 75)
+            slide(0)
             initial = deepcopy(m.doc)
             count = len(m.past)
-            click(m.split + 115, 377)
+            click(m.split + 115, 300)
             wait()
-            assert m.doc["lower"][3][3] == 71 and m.preview is None, (
+            assert m.preview is None and all(m.doc[r] for r in ROLES), (
                 m.status,
                 m.message,
             )
             assert len(m.past) == count + 1 and not m.keep.winfo_ismapped()
+            assert m.dirty
+            click(48, 83 + 5 * m.lane_height + 12)
+            click(m.split - 30, 70)
+            assert m.role == 5 and m.roll.left == 48
+            click(48, 83 + 2 * m.lane_height + 12)
+            n = next(n for n in m.doc["keys"] if n[1] == 48)
+            click(m.left + m.cell * 2.5, m.top + (m.hi - n[3] + 0.5) * m.rh)
+            assert m.sel == n[0]
             m.undo()
             assert m.doc == initial
-            click(m.split + 230, 77)
-            assert m.pro
+            click(48, 83 + m.lane_height + 12)
+            slide(40)
+            click(m.split + 115, 370)
+            wait()
+            assert (
+                m.preview
+                and m.preview["upper"] == initial["upper"]
+                and m.preview["keys"] == initial["keys"]
+            )
+            click(m.split + 212, 245 + 31 * 5 + 13)
+            assert (
+                m.preview["drums"] == initial["drums"]
+                and m.preview["bass"] != initial["bass"]
+            )
+            widget_click(m.keep)
+            assert (
+                m.doc["drums"] == initial["drums"] and m.doc["bass"] != initial["bass"]
+            )
+            m.undo()
+            click(48, 83 + m.lane_height + 12)
+            slide(100)
             for accept in [False, True]:
-                click(m.split + 115, 345)
+                click(m.split + 115, 335)
                 wait()
                 assert m.preview and m.doc == initial
                 with patch.object(m.player, "start"):
@@ -84,9 +123,10 @@ def smoke():
                     m.undo()
                 assert m.doc == initial
             m.fit()
+            original_rows = m.roll.rows
             click(264, m.divider + 23)
             click(406, m.divider + 23)
-            assert m.roll.beats == 12 and m.roll.rows == 16, m.roll
+            assert m.roll.beats == 12 and m.roll.rows < original_rows, m.roll
             x = m.left + m.cell * 2.5
             t = m.beat_at(x)
             n = next(v for v in m.doc["lower"] if v[1] == t)
@@ -110,12 +150,12 @@ def smoke():
             m.c.event_generate(
                 "<" + ("Command" if MAC else "Control") + "-MouseWheel>",
                 x=310,
-                y=333,
+                y=405,
                 delta=120,
             )
             assert m.roll.beats == 12
-            m.c.event_generate("<Alt-MouseWheel>", x=310, y=333, delta=120)
-            assert m.roll.rows == 16
+            m.c.event_generate("<Alt-MouseWheel>", x=310, y=405, delta=120)
+            assert m.roll.rows < original_rows
             m.fit()
             assert m.roll.beats == 16
             m.send("倒影")
@@ -129,9 +169,63 @@ def smoke():
                 wait()
             assert "SYS" not in m.message and m.doc == initial
             print(width, height, "passed", flush=True)
+        with (
+            TemporaryDirectory() as tmp,
+            patch("projects.recent_path", return_value=Path(tmp) / "recent.json"),
+            patch("file_menu.messagebox.showerror") as err,
+        ):
+            dest = Path(tmp) / "编曲.concorde"
+            other = Path(tmp) / "copy.concorde"
+            slide(0)
+            m.send("流行")
+            wait()
+            slide(60)
+            m.tempo(4)
+            m.muting(2)
+            expected = deepcopy(m.snapshot())
+            with (
+                patch(
+                    "file_menu.filedialog.asksaveasfilename",
+                    side_effect=[str(dest), str(other)],
+                ),
+                patch("tkinter.Menu.tk_popup"),
+            ):
+                click(160, 27)
+                assert m.popup.entrycget(0, "label") == "新建空白工程"
+                click(238, 26)
+                assert m.path == dest and not m.dirty and dest.exists()
+                m.popup.invoke(5)
+                assert (
+                    m.path == other
+                    and not m.dirty
+                    and projects.recent() == [other, dest]
+                )
+            m.tempo(4)
+            with patch("file_menu.messagebox.askyesnocancel", return_value=None):
+                m.new_file()
+                assert m.path == other and m.dirty
+            with patch("file_menu.messagebox.askyesnocancel", return_value=False):
+                m.new_file()
+                assert m.path is None and not any(m.doc[r] for r in ROLES)
+            m.entry.delete(0, "end")
+            m.entry.insert(0, "抒情钢琴编配")
+            click(m.split + 225, m.height - 70)
+            wait()
+            assert all(m.doc[r] for r in ROLES) and not m.preview and m.dirty
+            m.undo()
+            assert not m.dirty
+            with patch("file_menu.filedialog.askopenfilename", return_value=str(dest)):
+                click(358, 27)
+            assert m.snapshot() == expected and not m.dirty
+            other.write_text("bad")
+            m.open_file(other)
+            assert err.called and m.path == dest and m.snapshot() == expected
+            print("project menu / reopen / cancel / invalid file passed", flush=True)
         assert not failures, failures
     finally:
-        m.close()
+        m.cancel()
+        with patch("file_menu.messagebox.askyesnocancel", return_value=False):
+            m.close()
 
 
 if __name__ == "__main__":

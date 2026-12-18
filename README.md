@@ -4,13 +4,13 @@
 
 Concorde explores how a musical idea can survive a change to the score. A composer can ask for a second voice to imitate a motif, keep a particular note fixed, or move a deliberate clash when the melody reaches a new high point.
 
-The [Windows and macOS desktop prototype](apps/desktop/README.md) edits two voices and calls the [offline rule compiler](compiler/THEORY.md). Quick edits run locally. An optional local Ollama adapter can propose bounded pitch edits. Model training is a separate research track.
+The [Windows and macOS desktop prototype](apps/desktop/README.md) arranges a motif across six editable tracks and checks the result with the [offline rule compiler](compiler/THEORY.md). Quick edits run locally. An optional local Ollama adapter can propose bounded pitch edits. Model training is a separate research track.
 
 ## 打开工作台
 
 需要 Node.js 24 和带 Tk 的 Python 3.10+。在仓库根目录运行 **npm start**，也可使用 Windows 的 Concorde.bat 或 macOS 的 Concorde.command。无需下载训练集。
 
-普通模式直接应用单次改写，可撤销。切到专业模式后选择「最高点只碰一次小二度」，观察第 5 拍的低声部从 E4 移到 B4。试听 A/B 后采纳或放弃。按 Ctrl+K 或 ⌘K 改写选区，点时间与音高旁的加减按钮缩放卷帘。详见[操作说明](apps/desktop/README.md)。
+把「人工掌控」滑块拉到普通端，输入「电影配乐，主旋律配倒影复调」，一次生成 16 小节的主旋律、对位、和声、贝斯、拨弦和鼓组。向右每格减少一条允许改写的轨道，最右只改当前轨道的选区。预览中可以逐轨选择 A 原版或 B 改稿。顶栏「文件」可以保存和重开 .concorde 工程，另可导出多轨 MIDI 和混音 WAV。详见[桌面操作说明](apps/desktop/README.md)。
 
 ## 项目结构
 

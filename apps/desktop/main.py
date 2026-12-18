@@ -1,12 +1,14 @@
-"""Concorde desktop study. No web server, account, or network calls."""
+"""Concorde desktop workstation. Optional local inference lives in assistant_engine."""
 
-import os, sys, time, tempfile, tkinter as tk
+import sys, time, tempfile, tkinter as tk
 from tkinter import filedialog, ttk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
 import audio
-from session import NAMES, starter, RequestIssue
+from session import ROLES as NAMES, RequestIssue
+from arrangement import demo, LENGTH, LABELS as TRACKS, FORM, scope
+from file_menu import FileMenu
 from assistant_engine import compose
 from viewport import Roll, clamp
 
@@ -18,23 +20,22 @@ INK = "#edf0f6"
 MUTED = "#9ba2af"
 MINT = "#7de3c2"
 RED = "#ff8998"
-COLORS = ("#acbaff", "#74d7c2")
-DARK = ("#333952", "#20403d")
+COLORS = ("#acbaff", "#74d7c2", "#c49aef", "#eead70", "#efd37c", "#eb8d9d")
+DARK = ("#333952", "#20403d", "#403052", "#483526", "#454029", "#492f39")
 MAC = sys.platform == "darwin"
 FONT = "Helvetica Neue" if MAC else "Segoe UI"
 MONO = "Menlo" if MAC else "Consolas"
 MOD = "⌘" if MAC else "Ctrl+"
-TRACKS = ("Motif", "Counterpoint")
 
 
 def pitch(p):
     return "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split()[p % 12] + str(p // 12 - 1)
 
 
-class Desk:
+class Desk(FileMenu):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.3   /   First Light")
+        root.title("Concorde 0.4   /   First Light")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -42,11 +43,11 @@ class Desk:
         root.configure(bg=BG)
         self.c = c = tk.Canvas(root, bg=BG, highlightthickness=0)
         c.pack(fill="both", expand=True)
-        self.doc = starter()
+        self.doc = demo()
         self.preview = None
         self.before = False
         self.role = 1
-        self.span = (0, 16)
+        self.span = (0, LENGTH)
         self.sel = None
         self.past = []
         self.redos = []
@@ -58,7 +59,7 @@ class Desk:
         self.bpm = 108
         self.head = 0
         self.running = False
-        self.mute = [False, False]
+        self.mute = [False] * len(NAMES)
         self.loop = False
         self.player = audio.Output()
         self.tmp = tempfile.TemporaryDirectory()
@@ -68,8 +69,9 @@ class Desk:
         self.stamp = None
         self.buttons = []
         self.drag = None
-        self.pro = False
-        self.roll = Roll()
+        self.control = 0
+        self.proposal = None
+        self.roll = Roll(length=LENGTH)
         self.fit(redraw=False)
         self.future = None
         self.previous_view = None
@@ -114,7 +116,7 @@ class Desk:
             highlightthickness=0,
             selectbackground="#425272",
         )
-        self.entry.insert(0, "让低声部晚一拍进入，做倒影")
+        self.entry.insert(0, "电影配乐，主旋律配倒影复调")
         self.entry.bind("<Return>", lambda e: self.send())
         c.bind("<Configure>", self.draw)
         c.bind("<ButtonPress-1>", self.click)
@@ -152,10 +154,13 @@ class Desk:
                 "<" + ("Command" if MAC else "Control") + "-" + key + ">",
                 lambda e, f=fn: f(),
             )
+        self.init_files(mod, MOD)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
 
     def close(self):
+        if not self.may_leave():
+            return
         self.closed = True
         self.future = None
         self.stop()
@@ -229,7 +234,7 @@ class Desk:
             return
         self.split = S = W - 295
         self.left = L = 145
-        self.w = w = (S - L) / 16
+        self.w = w = (S - L) / LENGTH
         self.height = H
         active = self.active()
         role = NAMES[self.role]
@@ -239,9 +244,22 @@ class Desk:
         for j, h in enumerate([7, 15, 24, 16, 9, 17, 6]):
             self.rect(17 + j * 4, 27 - h / 2, 2, h, MINT)
         self.txt(55, 26, "Concorde", INK, 17, True)
-        if W > 1120:
-            self.txt(155, 27, "/   First Light", MUTED, 13)
-        x = (S - 362) / 2 + 55
+        mark = " ●" if self.dirty else ""
+        self.root.title(f"Concorde 0.4   /   {self.title}{mark}")
+        self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
+        self.button(
+            216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
+        )
+        x = S - 404
+        tx = 282
+        if x >= 520:
+            self.button(273, 12, 52, 30, "新建", self.new_file)
+            self.button(330, 12, 52, 30, "打开", self.open_file)
+            tx = 396
+        if x - tx > 95:
+            limit = int((x - tx - 28) / 14)
+            title = self.title if len(self.title) <= limit else self.title[:limit] + "…"
+            self.txt(tx, 27, title + mark, MUTED, 12)
         self.button(x, 12, 35, 30, "|◀", self.rewind)
         self.button(
             x + 40, 12, 46, 30, "Ⅱ" if self.running else "▶", self.play, MINT, BG, 15
@@ -279,66 +297,53 @@ class Desk:
         self.button(W - 149, 13, 62, 28, "MIDI ↓", lambda: self.export("mid"))
         self.button(W - 81, 13, 62, 28, "WAV ↓", lambda: self.export("wav"))
         self.rect(0, 55, S, 28, PANEL)
-        self.txt(15, 69, "TRACKS    02", MUTED, 11, True)
-        for i in range(16):
-            x = L + i * w
-            self.rect(x, 83, 1, 128, EDGE if i % 4 == 0 else "#202228")
-            if not i % 4:
-                self.txt(x + 5, 69, str(i // 4 + 1), INK, 11, True)
+        self.txt(13, 69, "TRACKS    06", MUTED, 11, True)
+        for i in range(4):
+            x = L + i * 16 * w
+            self.txt(x + 6, 68, f"{i * 4 + 1:02}    {FORM[i]}", INK, 11, True)
+            self.rect(x, 55, 1, self.divider - 55, EDGE)
         for j, r in enumerate(NAMES):
-            h = 64 - self.splitter // 2
+            h = self.lane_height
             y = 83 + j * h
             col = COLORS[j]
             ns = active[r]
             self.rect(0, y, L, h, UP if j == self.role else PANEL)
             self.rect(0, y, 3, h, col if j == self.role else PANEL)
-            if h >= 55:
-                self.txt(13, y + 19, "0" + str(j + 1), col, 11, True, mono=True)
-            self.txt(37, y + 19, TRACKS[j], INK, 13, True)
+            self.txt(12, y + h / 2, f"{j + 1:02}", col, 10, True, mono=True)
+            self.txt(38, y + h / 2, TRACKS[j], INK, 12, True)
             self.button(
-                12,
-                y + (33 if h >= 55 else 7),
+                108,
+                y + h / 2 - 9,
                 25,
-                20,
+                18,
                 "M",
                 lambda i=j: self.muting(i),
                 col if self.mute[j] else EDGE,
                 BG if self.mute[j] else INK,
                 10,
             )
-            if h >= 55:
-                self.txt(47, y + 43, ("Felt piano", "Glass keys")[j], MUTED, 11)
-            for b in range(4):
-                x = L + w * 4 * b
+            for block in range(4):
+                x = L + 16 * w * block
+                present = any(16 * block <= n[1] < 16 * block + 16 for n in ns)
                 self.rect(
-                    x + 2,
-                    y + 4,
-                    w * 4 - 4,
-                    h - 8,
-                    DARK[j] if not self.mute[j] else UP,
+                    x + 1,
+                    y + 2,
+                    w * 16 - 2,
+                    h - 4,
+                    (DARK[j] if not self.mute[j] else UP) if present else "#191b20",
                     col if j == self.role else "",
-                    5,
+                    3,
                 )
-                if h >= 55:
-                    self.txt(
-                        x + 10,
-                        y + 16,
-                        ("Theme", "Answer")[j] + f"  /  0{b + 1}",
-                        col,
-                        10,
-                        True,
-                    )
-            high = max(n[3] for n in ns)
-            lo = min(n[3] for n in ns)
+                for k in (1, 2, 3):
+                    self.rect(x + w * 4 * k, y + 3, 1, h - 6, "#24272d")
+            high = max((n[3] for n in ns), default=0)
+            lo = min((n[3] for n in ns), default=0)
             for n in ns:
                 self.rect(
-                    L + n[1] * w + 4,
-                    y
-                    + h
-                    - 11
-                    - (h - (38 if h >= 55 else 20)) * (n[3] - lo) / max(1, high - lo),
-                    w - 8,
-                    3,
+                    L + n[1] * w + 1,
+                    y + h - 7 - (h - 12) * (n[3] - lo) / max(1, high - lo),
+                    max(1, n[2] * w - 1),
+                    2,
                     col if not self.mute[j] else MUTED,
                 )
             self.rect(0, y + h - 1, S, 1, EDGE)
@@ -349,23 +354,10 @@ class Desk:
         self.rect(S, 55, 1, H - 79, EDGE)
         self.txt(S + 18, 79, "✦", MINT, 19)
         self.txt(S + 43, 78, "Composer", INK, 14, True)
-        for j, name in enumerate(["普通", "专业"]):
-            on = self.pro == bool(j)
-            self.button(
-                S + 138 + j * 69,
-                64,
-                66,
-                29,
-                name,
-                lambda j=j: self.set_mode(bool(j)),
-                MINT if on else UP,
-                BG if on else MUTED,
-                12,
-            )
         self.button(
-            W - 101,
-            114,
-            83,
+            W - 108,
+            65,
+            90,
             26,
             "现代音乐" if self.modern else "基础四项",
             self.style,
@@ -374,29 +366,61 @@ class Desk:
             11,
         )
         self.rect(S, 101, 295, 1, EDGE)
-        self.txt(S + 18, 128, "CONTEXT", MUTED, 10, True)
+        self.txt(S + 18, 122, "普通", MUTED if self.control else MINT, 12, True)
         self.txt(
-            S + 18, 153, TRACKS[self.role] + f"   /   Beat {a + 1}–{b}", color, 14, True
+            W - 18, 122, "专业", MINT if self.control == 100 else MUTED, 12, True, "e"
         )
+        self.txt(S + 148, 122, f"人工掌控  {self.control}%", INK, 12, True, "center")
+        sx = S + 24
+        self.rect(sx, 148, 246, 4, EDGE, r=2)
+        self.rect(sx, 148, self.control * 2.46, 4, MINT)
+        for tick in range(6):
+            x = sx + tick * 49.2
+            radius = 8 if self.control == tick * 20 else 3
+            c.create_oval(
+                x - radius,
+                150 - radius,
+                x + radius,
+                150 + radius,
+                fill=MINT if self.control >= tick * 20 else MUTED,
+                outline="",
+            )
         if self.preview:
-            self.txt(S + 18, 190, self.history[:16], INK, 14, True, width=254)
-            self.txt(S + 18, 222, self.message, MUTED, 13, anchor="nw", width=254)
-            changed = [
-                (n, old)
-                for n, old in zip(self.preview[role], self.doc[role])
-                if n != old
-            ]
-            self.txt(S + 18, 293, f"改动  ·  {len(changed)} 个音符", color, 12, True)
-            for i, (n, old) in enumerate(changed[: min(4, (H - 495) // 28)]):
-                self.txt(S + 18, 322 + i * 28, f"第 {n[1] + 1} 拍", MUTED, 12)
-                self.txt(
-                    S + 120,
-                    322 + i * 28,
-                    f"{pitch(old[3])}   →   {pitch(n[3])}",
-                    INK,
-                    13,
-                    True,
+            self.txt(S + 18, 185, "逐轨采纳  ·  点击切换原版 / 改稿", INK, 13, True)
+            self.txt(S + 18, 208, self.message, MUTED, 11, anchor="nw", width=254)
+            for j, r in enumerate(NAMES):
+                y = 245 + j * 31
+                changed = self.proposal[r] != self.doc[r]
+                chosen = self.preview[r] != self.doc[r]
+                label = TRACKS[j]
+                if changed:
+                    old = set(map(tuple, self.doc[r]))
+                    new = set(map(tuple, self.proposal[r]))
+                    label += f"   ·   {max(len(new - old), len(old - new))} 音"
+                self.button(
+                    S + 18,
+                    y,
+                    132,
+                    26,
+                    label,
+                    lambda j=j: self.select_track(j),
+                    DARK[j] if self.role == j else UP,
+                    COLORS[j],
                 )
+                if changed:
+                    self.button(
+                        S + 158,
+                        y,
+                        118,
+                        26,
+                        "✓  采用改稿" if chosen else "保留原版",
+                        lambda r=r: self.toggle_part(r),
+                        DARK[1] if chosen else UP,
+                        MINT if chosen else INK,
+                        11,
+                    )
+                else:
+                    self.txt(S + 217, y + 13, "未改动", MUTED, 11, False, "center")
             self.txt(
                 S + 18,
                 H - 204,
@@ -428,34 +452,57 @@ class Desk:
         else:
             self.keep.place_forget()
             self.drop.place_forget()
+            names = scope(self.control, role)
             self.txt(
                 S + 18,
-                192,
-                "先试听，再采纳" if self.pro else "一次改写，直接应用",
+                185,
+                "一次生成完整编曲"
+                if not self.control
+                else f"授权 {len(names)} 轨  ·  试听后采纳",
                 INK,
-                16,
+                15,
                 True,
             )
             self.txt(
                 S + 18,
-                219,
-                "拖动标尺框选拍位，或拖动音符改音高。\n选中后用上下键微调。",
+                210,
+                "、".join(TRACKS[i] for i, r in enumerate(NAMES) if r in names),
+                MINT,
+                11,
+            )
+            self.txt(
+                S + 18,
+                235,
+                "全曲  ·  16 小节  /  6 轨  ·  可撤销"
+                if not self.control
+                else f"{TRACKS[self.role]}  /  第 {a + 1}–{b} 拍  ·  框选标尺调整",
                 MUTED,
                 12,
-                anchor="nw",
             )
-            self.txt(S + 18, 281, "QUICK EDITS", MUTED, 10, True)
-            for i, title in enumerate(
-                [
-                    "晚一拍模仿",
-                    "把低声部改为倒影",
-                    "最高点只碰一次小二度",
-                    "将当前声部逆行",
-                ]
-            ):
+            self.txt(
+                S + 18,
+                270,
+                "快捷编配" if self.control < 100 else "快捷改写",
+                MUTED,
+                11,
+                True,
+            )
+            presets = [
+                "电影编曲，加入倒影复调",
+                "抒情钢琴编配",
+                "电子舞曲编配",
+                "轻快流行编配",
+            ]
+            if self.control == 100:
+                presets = (
+                    ["晚一拍模仿", "把低声部改为倒影", "最高点只碰一次小二度"]
+                    if self.role == 1
+                    else ["生成电影编配", "生成电子编配", "上移 2 半音"]
+                ) + ["将当前声部逆行"]
+            for i, title in enumerate(presets):
                 self.button(
                     S + 18,
-                    297 + i * 35,
+                    286 + i * 35,
                     259,
                     29,
                     "↗   " + title,
@@ -466,7 +513,7 @@ class Desk:
                 )
             self.txt(
                 S + 18,
-                453,
+                437,
                 self.message,
                 RED if self.status == "原稿已保留" else MINT,
                 12,
@@ -489,44 +536,45 @@ class Desk:
             self.txt(
                 x + 13,
                 y + 67,
-                ("本地模型" if os.getenv("CONCORDE_OLLAMA_MODEL") else "本地规则")
-                + "  ·  "
-                + MOD
-                + "K",
+                MOD + "K   行内输入",
                 MUTED,
                 11,
             )
             self.button(
-                x + boxw - 54,
+                x + boxw - 91,
                 y + 52,
-                41,
+                78,
                 29,
-                "…" if self.busy else "↑",
+                "生成整曲" if not self.control else "生成改稿",
                 self.send,
                 MINT,
                 BG,
-                17,
+                12,
             )
         self.rect(0, H - 24, W, 24, "#202328")
         self.txt(12, H - 12, "●   " + self.status, MINT, 11)
         self.txt(
             W - 14,
             H - 12,
-            "C MAJOR     /     4 BARS     /     LOCAL ENGINE",
+            "C MAJOR     /     16 BARS     /     LOCAL ENGINE",
             MUTED,
             10,
             anchor="e",
             mono=True,
         )
-        self.cursor = c.create_line(L, 69, L, 211, fill="#f0f1f5", width=1)
+        self.cursor = c.create_line(L, 69, L, self.divider, fill="#f0f1f5", width=1)
         self.roll_cursor = c.create_line(
             L, self.top - 23, L, bot, fill="#f0f1f5", width=1
         )
         self.update_head()
 
     @property
+    def lane_height(self):
+        return (198 - self.splitter) / 6
+
+    @property
     def divider(self):
-        return 211 - self.splitter
+        return 281 - self.splitter
 
     def fit(self, redraw=True):
         pitches = [
@@ -664,26 +712,37 @@ class Desk:
 
         def visible(notes):
             for n in notes:
-                if v.left <= n[1] < v.right and v.low <= n[3] <= v.high:
-                    yield n, L + (n[1] - v.left) * w + 1, top + (v.high - n[3]) * rh
+                if n[1] < v.right and n[1] + n[2] > v.left and v.low <= n[3] <= v.high:
+                    start = max(n[1], v.left)
+                    width = max(1, (min(n[1] + n[2], v.right) - start) * w - 2)
+                    yield (
+                        n,
+                        L + (start - v.left) * w + 1,
+                        top + (v.high - n[3]) * rh,
+                        width,
+                    )
 
-        for n, x, y in visible(active[NAMES[1 - self.role]]):
-            self.rect(x + 1, y + 2, w - 4, rh - 4, "#3b414a", r=2)
-        for n, x, y in visible(self.doc[role]):
-            if n not in active[role]:
-                self.rect(x, y + 1, w - 3, rh - 2, "#663942", r=2)
-                self.rect(x, y + rh / 2, w - 3, 1, RED)
-        for n, x, y in visible(active[role]):
-            fc = MINT if n not in self.doc[role] else color
-            self.rect(x, y + 1, w - 3, rh - 2, INK if self.sel == n[0] else fc, r=2)
-            if rh >= 12:
+        if self.role < 2:
+            for n, x, y, width in visible(active[NAMES[1 - self.role]]):
+                self.rect(x, y + 1, width, max(1, rh - 2), "#3b414a", r=1)
+        if active is not self.doc:
+            for n, x, y, width in visible(self.doc[role]):
+                if n not in active[role]:
+                    self.rect(x, y + 1, width, max(1, rh - 2), "#663942", r=1)
+                    self.rect(x, y + rh / 2, width, 1, RED)
+        for n, x, y, width in visible(active[role]):
+            fc = MINT if active is not self.doc and n not in self.doc[role] else color
+            self.rect(
+                x, y + 1, width, max(1, rh - 2), INK if self.sel == n[0] else fc, r=1
+            )
+            if rh >= 12 and width > 31:
                 self.txt(x + 4, y + rh / 2, pitch(n[3]), BG, 10, True)
             if self.locked(n[0]):
-                self.rect(x + w - 10, y + 4, 4, 4, BG)
+                self.rect(x + width - 6, y + 2, 4, 4, BG)
         for n in active[role]:
             if not v.left <= n[1] < v.right:
                 continue
-            x = L + (n[1] - v.left) * w + 6
+            x = L + (n[1] - v.left) * w + 4
             y = bot + 60 - n[4] * 0.43
             self.rect(x - 1, y, 2, bot + 60 - y, color)
             c.create_oval(x - 3, y - 3, x + 3, y + 3, fill=color, outline="")
@@ -716,6 +775,8 @@ class Desk:
 
     def hover(self, e):
         cursor = "hand2" if self.hit(e) else ""
+        if self.split + 14 <= e.x <= self.split + 280 and 137 <= e.y <= 163:
+            cursor = "hand2"
         if e.x < self.split and self.divider - 2 <= e.y < self.divider + 5:
             cursor = "sb_v_double_arrow"
         self.c.config(cursor=cursor)
@@ -731,16 +792,25 @@ class Desk:
             self.inline = False
             self.draw()
             return
+        if self.split + 14 <= e.x <= self.split + 280 and 137 <= e.y <= 163:
+            if self.preview or self.busy:
+                self.status = "请先采纳、放弃或取消改稿"
+                self.draw()
+                return
+            self.drag = ("control",)
+            self.slide(e.x)
+            return
         if e.x >= self.split or self.busy:
             return
         if self.divider - 2 <= e.y < self.divider + 5:
             self.drag = ("resize", e.y, self.splitter)
             return
         if 83 <= e.y < self.divider - 2:
-            if not self.preview:
-                self.role = int((e.y - 83) // (64 - self.splitter // 2))
-                self.sel = None
-                self.fit()
+            self.select_track(int((e.y - 83) // self.lane_height))
+            if e.x >= self.left:
+                beat = int((e.x - self.left) / self.w)
+                self.roll.pan(dx=beat - self.roll.left - self.roll.beats // 2)
+                self.draw()
             return
         if self.left <= e.x < self.split and 55 <= e.y < 83:
             self.stop()
@@ -761,10 +831,24 @@ class Desk:
             return
         if self.preview:
             return
-        n = next((n for n in self.doc[NAMES[self.role]] if n[1] == t), None)
-        if n and self.top <= e.y < self.height - 24:
-            if e.y < self.bottom and not self.lo <= n[3] <= self.hi:
-                return
+        if not self.top <= e.y < self.height - 24:
+            return
+        at = self.roll.left + (e.x - self.left) / self.cell
+        notes = self.doc[NAMES[self.role]]
+        if e.y < self.bottom:
+            p = self.hi - int((e.y - self.top) / self.rh)
+            n = next((n for n in notes if n[1] <= at < n[1] + n[2] and n[3] == p), None)
+        else:
+            candidates = [n for n in notes if abs((n[1] - at) * self.cell + 4) <= 7]
+            n = min(
+                candidates,
+                key=lambda n: (
+                    n[0] != self.sel,
+                    abs(self.bottom + 60 - n[4] * 0.43 - e.y),
+                ),
+                default=None,
+            )
+        if n:
             self.sel = n[0]
             self.drag = ("pitch" if e.y < self.bottom else "velocity", t)
             self.down_y = e.y
@@ -774,14 +858,16 @@ class Desk:
         if not self.drag:
             return
         kind = self.drag[0]
-        if kind == "resize":
+        if kind == "control":
+            self.slide(e.x)
+        elif kind == "resize":
             self.splitter = 2 * (clamp(self.drag[2] + self.drag[1] - e.y, 0, 64) // 2)
             self.draw()
         elif kind in ("area", "overview") and not self.preview:
             t = (
                 self.beat_at(e.x)
                 if kind == "area"
-                else clamp(int((e.x - self.left) / self.w), 0, 15)
+                else clamp(int((e.x - self.left) / self.w), 0, LENGTH - 1)
             )
             a = self.drag[1]
             self.span = (min(t, a), max(t, a) + 1)
@@ -806,7 +892,7 @@ class Desk:
 
     def all(self):
         if not self.preview and not self.busy:
-            self.span = (0, 16)
+            self.span = (0, LENGTH)
             self.draw()
 
     def focus(self):
@@ -884,23 +970,45 @@ class Desk:
             self.stop()
             b.append(self.doc)
             self.doc = a.pop()
+            self.sel = None
+            self.fit(False)
             self.message = ""
             self.status = "已重做" if redo else "已撤销"
             self.draw()
 
-    def set_mode(self, pro):
-        if pro == self.pro:
+    def slide(self, x):
+        level = 20 * clamp(round((x - self.split - 24) / 49.2), 0, 5)
+        if self.control == level:
             return
-        if self.preview or self.busy:
-            self.status = (
-                "请先采纳或放弃改稿" if self.preview else "请等待改写或按 Esc 取消"
-            )
-        else:
-            self.pro = pro
-            self.status = (
-                "专业模式 · 先试听后采纳" if pro else "普通模式 · 直接应用，可撤销"
-            )
-            self.message = ""
+        self.control = level
+        self.status = (
+            "整曲生成 · 直接应用" if not level else "改稿需确认 · 可逐轨保留原版"
+        )
+        self.message = ""
+        self.draw()
+
+    def select_track(self, j):
+        if self.busy:
+            return
+        left = self.roll.left
+        beats = self.roll.beats
+        self.role = j
+        self.sel = None
+        self.fit(False)
+        self.roll.left, self.roll.beats = left, beats
+        self.draw()
+
+    def toggle_part(self, role):
+        if not self.preview:
+            return
+        self.stop()
+        source = self.proposal if self.preview[role] == self.doc[role] else self.doc
+        self.preview[role] = source[role]
+        if role == "keys":
+            self.preview["harmony"] = source["harmony"]
+        self.before = False
+        self.select_track(NAMES.index(role))
+        self.status = "已更新 B 版"
         self.draw()
 
     def send(self, text=None):
@@ -910,7 +1018,7 @@ class Desk:
         self.inline = False
         self.c.focus_set()
         self.busy = True
-        self.status = "正在改写…"
+        self.status = "正在生成六轨编曲…" if not self.control else "正在改写…"
         self.message = ""
         self.draw()
         original = self.doc
@@ -921,7 +1029,8 @@ class Desk:
             NAMES[self.role],
             self.span,
             self.modern,
-            self.pro,
+            bool(self.control),
+            control=self.control,
         )
         self.future = f
 
@@ -956,16 +1065,22 @@ class Desk:
                 self.role = NAMES.index(edit.role)
                 self.sel = None
                 self.before = False
-                self.preview = edit.score
+                self.proposal = edit.score
+                self.preview = edit.score.copy()
                 self.message = edit.summary
-                self.head = self.span[0]
-                first = next(
-                    n for n in edit.score[edit.role] if n not in original[edit.role]
-                )
-                self.roll.reveal(first[1], first[3])
-                if not self.pro:
+                self.head = self.span[0] if self.control else 0
+                if not self.control:
+                    self.span = (0, LENGTH)
+                    self.role = 1
+                    self.fit(False)
                     self.accept()
                     return
+                first = next(
+                    (n for n in edit.score[edit.role] if n not in original[edit.role]),
+                    None,
+                )
+                if first:
+                    self.roll.reveal(first[1], first[3])
                 self.status = "改稿待确认"
             self.draw()
 
@@ -975,10 +1090,19 @@ class Desk:
         if not self.preview:
             return
         candidate = self.preview
-        self.preview = self.previous_view = None
+        self.preview = self.proposal = self.previous_view = None
         self.before = False
         self.c.focus_set()
-        self.message = "已采纳改稿，可撤销。" if self.pro else "已应用，可撤销。"
+        if candidate == self.doc:
+            self.stop()
+            self.status = self.message = "已保留所有原轨"
+            self.draw()
+            return
+        self.message = (
+            "已采纳所选轨道，可撤销。"
+            if self.control
+            else self.message + " · 已应用，可撤销"
+        )
         self.head = self.span[0]
         self.commit(candidate, self.message)
 
@@ -994,7 +1118,7 @@ class Desk:
             self.future.cancel()
         self.future = None
         self.busy = self.before = False
-        self.preview = None
+        self.preview = self.proposal = None
         if self.previous_view:
             self.stop()
             self.role, self.sel, self.head, self.roll = self.previous_view
@@ -1044,7 +1168,7 @@ class Desk:
         self.head = int(self.head)
         if self.status in ("播放中", "准备试听…"):
             self.status = "已暂停"
-        if self.head >= 16:
+        if self.head >= LENGTH:
             self.head = 0
 
     def play(self):
@@ -1085,11 +1209,14 @@ class Desk:
                 if self.closed or self.stamp != stamp:
                     return
                 self.head = start + (time.monotonic() - stamp) * self.bpm / 60
-                if self.head >= 16:
+                if self.head >= LENGTH:
                     self.rewind()
                     if self.loop:
                         self.play()
                     return
+                if self.head >= self.roll.right or self.head < self.roll.left:
+                    self.roll.pan(dx=int(self.head) - self.roll.left)
+                    self.draw()
                 self.update_head()
                 self.root.after(25, step)
 
@@ -1100,7 +1227,7 @@ class Desk:
     def export(self, kind):
         dest = filedialog.asksaveasfilename(
             defaultextension="." + kind,
-            initialfile="First Light." + kind,
+            initialfile=self.title + "." + kind,
             filetypes=[(kind.upper(), "*." + kind)],
         )
         if not dest:

@@ -1,0 +1,149 @@
+"""Integrated desktop score, authorization, project and export regressions."""
+
+from copy import deepcopy
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+
+from arrangement import demo, project, scope, STYLES, LENGTH, CHORDS
+from assistant_engine import compose
+from session import ROLES, RequestIssue
+import projects
+import audio
+
+
+def make(doc, text, control=0, role="lower", span=(0, 64), provider=None):
+    with patch.dict("os.environ", {"CONCORDE_OLLAMA_MODEL": ""}):
+        return compose(
+            doc, text, role, span, True, bool(control), provider, control=control
+        ).score
+
+
+def snapshot(doc):
+    return dict(
+        schema=projects.SCHEMA,
+        bpm=102,
+        modern=True,
+        control=60,
+        loop=True,
+        mute=[True] + [False] * 5,
+        score=doc,
+    )
+
+
+class ArrangerTests(unittest.TestCase):
+    def test_one_shot_from_empty_ignores_selection_and_has_four_phrases(self):
+        densities = set()
+        for text in STYLES:
+            result = make(project(), text, span=(8, 10))
+            projects.validate(snapshot(result))
+            for r in ROLES:
+                self.assertEqual({int(n[1] // 16) for n in result[r]}, set(range(4)))
+            self.assertEqual(result["upper"][-1][1:4], [62, 2, 72])
+            self.assertGreaterEqual(sum(n[1] == 0 for n in result["keys"]), 3)
+            densities.add(
+                (len(result["bass"]), len(result["pluck"]), len(result["drums"]))
+            )
+        self.assertEqual(len(densities), 4)
+
+    def test_preserve_motif_locks_and_partial_selection(self):
+        src = demo()
+        src["upper"][0][3] = 70
+        held = src["bass"][0]
+        src["locks"].append(dict(id=held[0], field="pitch", value=held[3]))
+        before = deepcopy(src)
+        result = make(src, "电子编曲")
+        self.assertEqual(src, before)
+        self.assertIn(held, result["bass"])
+        self.assertEqual(result["upper"][0][3], 70)
+        self.assertIn(src["lower"][1], result["lower"])
+        projects.validate(snapshot(result))
+        result = make(src, "电子编配", 60, "drums", (18, 32))
+        for r in ROLES:
+            if r not in scope(60, "drums"):
+                self.assertEqual(src[r], result[r])
+            else:
+
+                def outside(d):
+                    return [n for n in d[r] if n[1] < 18 or n[1] + n[2] > 32]
+
+                self.assertEqual(outside(src), outside(result))
+        projects.validate(snapshot(result))
+        self.assertEqual(src["harmony"], result["harmony"])
+        for _, at, _, p, _, _ in result["bass"]:
+            if 20 <= at < 32 and at % 4 == 0:
+                self.assertEqual(p % 12, CHORDS[src["harmony"][int(at // 4)]][0])
+
+    def test_scope_strictly_narrows_and_professional_is_local(self):
+        for r in ROLES:
+            parts = set(ROLES)
+            for control in range(0, 101, 20):
+                allowed = set(scope(control, r))
+                self.assertTrue(allowed <= parts)
+                self.assertEqual(len(allowed), 6 - control // 20)
+                self.assertIn(r, allowed)
+                parts = allowed
+        src = demo()
+        result = make(src, "上移 1 半音", 100, "keys", (48, 52))
+        self.assertEqual([r for r in ROLES if src[r] != result[r]], ["keys"])
+        self.assertTrue(
+            all(
+                n[3] == m[3] + int(48 <= m[1] < 52)
+                for n, m in zip(result["keys"], src["keys"])
+            )
+        )
+        with self.assertRaises(RequestIssue):
+            make(src, "倒影", 100, "keys")
+        self.assertEqual(make(src, "最高点", 100)["lower"][39][3], 80)
+
+    def test_model_refines_full_draft_once_or_falls_back(self):
+        packets = []
+
+        def provider(packet):
+            packets.append(packet)
+            return {"pitches": {"upper-32-0": 73}}
+
+        d = make(project(), "抒情", provider=provider)
+        self.assertEqual(len(packets), 1)
+        self.assertEqual(set(packets[0]["score"]), set(ROLES))
+        self.assertIn("compiler", packets[0])
+        self.assertEqual(d["upper"][8][3], 73)
+        fallback = make(
+            project(), "抒情", provider=lambda p: {"pitches": {"upper-0-0": 38}}
+        )
+        self.assertEqual(fallback, make(project(), "抒情"))
+
+    def test_file_roundtrip_rejection_and_atomic_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "样例.concorde"
+            data = snapshot(demo())
+            projects.save(path, data)
+            self.assertEqual(projects.read(path), data)
+            bad = deepcopy(data)
+            bad["score"]["drums"][0][2] = 999
+            with self.assertRaises(ValueError):
+                projects.save(path, bad)
+            with patch("projects.os.replace", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    projects.save(path, snapshot(project()))
+            self.assertEqual(projects.read(path), data)
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_polyphonic_midi_and_sustained_mid_bar_audition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mix.mid"
+            data = demo()
+            audio.midi(path, data, 120)
+            raw = path.read_bytes()
+            self.assertEqual(raw.count(b"MTrk"), 7)
+            self.assertEqual(int.from_bytes(raw[10:12], "big"), 7)
+            self.assertIn(bytes([0x99, 36]), raw)
+            self.assertIn(bytes([0x89, 36, 0]), raw)
+            for role in ROLES:
+                self.assertIn(role.encode(), raw)
+            audio.render(path, data, 120, [True, True, False, True, True, True], 61)
+            with wave.open(str(path)) as w:
+                self.assertEqual(w.getnframes(), (LENGTH - 61) * audio.RATE // 2)
+                self.assertTrue(any(w.readframes(1024)))

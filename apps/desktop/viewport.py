@@ -16,6 +16,7 @@ class Roll:
     beats: int = 16
     high: int = 74
     rows: int = 21
+    length: int = 16
 
     @property
     def right(self):
@@ -27,12 +28,12 @@ class Roll:
 
     def fit(self, pitches):
         self.left, self.beats = 0, 16
-        low, high = min(pitches), max(pitches)
+        low, high = min(pitches, default=60), max(pitches, default=60)
         self.rows = min(49, max(21, high - low + 5))
         self.high = clamp((low + high + self.rows) // 2, 35 + self.rows, 84)
 
     def pan(self, dx=0, dy=0):
-        self.left = clamp(self.left + dx, 0, 16 - self.beats)
+        self.left = clamp(self.left + dx, 0, self.length - self.beats)
         self.high = clamp(self.high + dy, 35 + self.rows, 84)
 
     def zoom(self, axis, step, at=0.5):
@@ -51,6 +52,6 @@ class Roll:
 
     def reveal(self, beat, pitch):
         if not self.left <= beat < self.right:
-            self.pan(dx=beat - self.left - self.beats // 2)
+            self.pan(dx=int(beat) - self.left - self.beats // 2)
         if not self.low <= pitch <= self.high:
             self.pan(dy=pitch - self.high + self.rows // 2)

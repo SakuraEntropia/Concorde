@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "compiler" / "cli.mjs"
 SAMPLE = ROOT / "compiler" / "examples" / "peak.json"
 NAMES = ("upper", "lower")
+ROLES = NAMES + ("keys", "bass", "pluck", "drums")
 
 
 class RequestIssue(ValueError):
@@ -73,6 +74,26 @@ def theory(modern):
     }
 
 
+def score_packet(doc, modern):
+    plan = theory(modern)
+    if "harmony" in doc:
+        plan["sections"] = [
+            [i * 16, (i + 1) * 16, label] for i, label in enumerate("ABCA")
+        ]
+        plan["chords"] = [
+            [i * 4, i * 4 + 4, label] for i, label in enumerate(doc["harmony"])
+        ]
+    return {
+        "lengthQN": doc["lengthQN"],
+        "parts": {r: doc[r] for r in ROLES if r in doc},
+        "theory": plan,
+    }
+
+
+def review(doc, modern):
+    return compile_score(score_packet(doc, modern), "analyze")
+
+
 def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
     q = request.lower().strip()
     if len(q) > 128:
@@ -82,11 +103,15 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
     if any(s in q for s in ("别", "不要", "禁止", "不许", "not ")):
         raise RequestIssue("请先锁定要保留的音符，再描述想改的部分。")
     a, b = span
-    if not 0 <= a < b <= 16:
+    if not 0 <= a < b <= doc["lengthQN"]:
         raise RequestIssue("选区无效")
     local = {"lengthQN": b - a, "locks": []}
-    for name in NAMES:
-        local[name] = [[n[0], n[1] - a, *n[2:]] for n in doc[name] if a <= n[1] < b]
+    for name in NAMES if role in NAMES else (*NAMES, role):
+        local[name] = [
+            [n[0], n[1] - a, *n[2:]]
+            for n in doc[name]
+            if a <= n[1] and n[1] + n[2] <= b
+        ]
     ids = {n[0] for n in local["lower"]}
     local["locks"] = [x for x in doc["locks"] if x["id"] in ids]
     target = "lower"
@@ -120,7 +145,7 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
         target = role
         seq = local[role]
         ps = [n[3] for n in seq]
-        if "逆行" in q or "reverse" in q:
+        if "逆行" in q or "反转" in q or "reverse" in q:
             ps.reverse()
             explanation = "反转所选音高顺序，保留时值。"
         elif any(
@@ -141,7 +166,10 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
             )
         for n, p in zip(seq, ps):
             n[3] = p
-    result = compile_score(local)
+    if target not in NAMES:
+        result = {"lower": local["lower"]}
+    else:
+        result = compile_score(local)
     if "lower" not in result:
         c = next((x for x in result["checks"] if x["status"] != "pass"), {"id": "SYS"})
         hint = {
@@ -152,7 +180,7 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
         }.get(c["id"], "这个选区暂时无法这样改写，试试扩大选区。")
         raise Rejected("pair", hint, result)
     pitches = {
-        n[0]: n[3] for n in (result["lower"] if target == "lower" else local["upper"])
+        n[0]: n[3] for n in (result["lower"] if target == "lower" else local[target])
     }
     out = deepcopy(doc)
     for n in out[target]:
@@ -161,15 +189,15 @@ def make_proposal(doc, request, role="lower", span=(0, 16), modern=True):
             raise RequestIssue("音域超出 C2–C6，请减小移调距离。")
     for lock in doc["locks"]:
         if lock["field"] == "pitch" and any(
-            n[0] == lock["id"] and n[3] != lock["value"] for r in NAMES for n in out[r]
+            n[0] == lock["id"] and n[3] != lock["value"]
+            for r in ROLES
+            if r in out
+            for n in out[r]
         ):
             raise RequestIssue("改动与手工音高锁冲突。")
     if out == doc:
         raise RequestIssue("选区已符合指令。")
-    report = compile_score(
-        {"lengthQN": 16, "parts": {r: out[r] for r in NAMES}, "theory": theory(modern)},
-        "analyze",
-    )
+    report = review(out, modern)
     if report["verdict"] in ("fail", "unknown"):
         raise Rejected(
             "score", "这次改写会影响受保护的音符，原稿已保留。", report["llm"]

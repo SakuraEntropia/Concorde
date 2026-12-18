@@ -1,12 +1,19 @@
 """Private compiler/model channel. Only clean musical edits can reach the view."""
 
 from copy import deepcopy
+from arrangement import arrange
 from dataclasses import dataclass
 import http.client
 import json
 import os
 
-from session import NAMES, compile_score, make_proposal, theory, RequestIssue, Rejected
+from session import (
+    make_proposal,
+    score_packet,
+    review as inspect_score,
+    RequestIssue,
+    Rejected,
+)
 
 
 @dataclass
@@ -57,29 +64,25 @@ def model_edit(doc, request, role, span, modern, professional, provider):
     a, b = span
     locked = {x["id"] for x in doc["locks"] if x["field"] == "pitch"}
     allowed = {
-        n[0] for n in doc[role] if a <= n[1] < b and n[0] not in locked and not n[5]
+        n[0]
+        for n in doc[role]
+        if a <= n[1] and n[1] + n[2] <= b and n[0] not in locked and not n[5]
     }
     if not allowed:
         raise RequestIssue("请选中可修改的音符。")
 
     def review(d):
-        return compile_score(
-            {
-                "lengthQN": 16,
-                "parts": {r: d[r] for r in NAMES},
-                "theory": theory(modern),
-            },
-            "analyze",
-        )
+        return inspect_score(d, modern)
 
+    context = score_packet(doc, modern)
     source = review(doc)
     packet = {
         "request": request,
         "target": role,
         "editable": sorted(allowed),
         "columns": ["id", "beat", "duration", "pitch", "velocity", "tie"],
-        "score": {r: doc[r] for r in NAMES},
-        "context": theory(modern),
+        "score": context["parts"],
+        "context": context["theory"],
         "compiler": source["llm"],
     }
     best = None
@@ -131,14 +134,60 @@ def model_edit(doc, request, role, span, modern, professional, provider):
     raise RequestIssue("这次没有找到合适的改法，原稿已保留。可以换个选区再试。")
 
 
-def compose(doc, request, role, span, modern, professional, provider=None):
+def compose(
+    doc, request, role, span, modern, professional, provider=None, *, control=None
+):
     """One user action in normal mode. Never expose a diagnostic as a message."""
     if not request.strip() or len(request) > 128:
         raise RequestIssue("请输入 1 到 128 字的改写要求。")
     if provider is None and os.getenv("CONCORDE_OLLAMA_MODEL", "").strip():
         provider = local_model
+    if control is not None:
+        exact = any(
+            k in request.lower()
+            for k in (
+                "逆行",
+                "反转",
+                "上移",
+                "下移",
+                "升高",
+                "降低",
+                "降八度",
+                "升八度",
+                "最高点",
+                "小二度",
+                "摩擦",
+                "模仿",
+                "倒影",
+                "reverse",
+                "transpose",
+                "invert",
+                "imitate",
+            )
+        )
+        if (
+            control == 0
+            or any(k in request for k in ("编配", "编曲", "生成"))
+            or (not exact and (control < 100 or "重写" in request))
+        ):
+            draft = Edit(*arrange(doc, request, role, span, modern, control))
+            if provider and control == 0:
+                # A model may refine only the developed melody. The entire
+                # validated arrangement remains available if it cannot do so.
+                try:
+                    developed = model_edit(
+                        draft.score, request, "upper", (8, 60), modern, False, provider
+                    )
+                except RequestIssue:
+                    draft.summary += " · 使用本地编配"
+                else:
+                    draft.score = developed.score
+                    draft.summary += " · 已润色旋律"
+            return draft
     try:
         score, target, summary, _ = make_proposal(doc, request, role, span, modern)
+        if control is not None and target != role:
+            raise RequestIssue("这条指令需要修改对位轨。请先选择对位轨。")
         return Edit(score, target, summary)
     except Rejected as failure:
         # Exact operations are contracts. Never substitute a free edit for a failed lock.

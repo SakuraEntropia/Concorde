@@ -1,25 +1,48 @@
-"""Two-track PCM renderer and Standard MIDI File writer, with native OS playback."""
+"""Local PCM audition and multitrack SMF export. No sample bank required."""
 
-import array, functools, math, struct, subprocess, sys, wave
-from session import NAMES
+import array, functools, math, random, struct, subprocess, sys, wave
+from session import ROLES
 
 RATE = 22050
+PROGRAMS = (0, 71, 48, 33, 25, None)
 
 
-@functools.lru_cache(maxsize=96)
+@functools.lru_cache(maxsize=256)
 def tone(pitch, frames, voice):
     w = 2 * math.pi * 440 * 2 ** ((pitch - 69) / 12) / RATE
+    sin, exp = math.sin, math.exp
+    if voice == 5:
+        noise = random.Random(pitch)
+
+        def drum(i):
+            t = i / RATE
+            if pitch == 36:
+                return 11400 * exp(-15 * t) * sin(320 * t + 20 * (1 - exp(-42 * t)))
+            if pitch in (41, 43, 45):
+                return 7800 * exp(-19 * t) * sin(i * w)
+            hiss = noise.uniform(-1, 1)
+            if pitch == 38:
+                return (6100 * hiss + 3300 * sin(1150 * t)) * exp(-23 * t)
+            return 4200 * hiss * exp(-(9 if pitch == 49 else 50) * t)
+
+        return array.array(
+            "h", (int(drum(i) * min(1, (frames - i) / 80)) for i in range(frames))
+        )
+    gain, attack, decay, harmonic, level = (
+        (6500, 95, 3, 2, 0.32),
+        (3800, 600, 1.6, 3, 0.22),
+        (2350, 1700, 0.48, 2, 0.13),
+        (6200, 150, 1.8, 2, 0.34),
+        (4500, 40, 9, 3, 0.28),
+    )[voice]
     return array.array(
         "h",
         (
             int(
-                8300
-                * (
-                    math.sin(i * w)
-                    + (0.18 if voice else 0.34) * math.sin(i * w * (3 if voice else 2))
-                )
-                * min(1, i / 120, (frames - i) / 350)
-                * math.exp(-(3 if voice else 4) * i / RATE)
+                gain
+                * (sin(i * w) + level * sin(i * w * harmonic))
+                * min(1, i / attack, (frames - i) / 450)
+                * exp(-decay * i / RATE)
             )
             for i in range(frames)
         ),
@@ -27,17 +50,23 @@ def tone(pitch, frames, voice):
 
 
 def render(path, doc, bpm, mute, start=0):
-    frame = lambda beat: round(beat * 60 * RATE / bpm)
-    data = array.array("h", [0]) * (frame(16) - frame(start))
-    for i, r in enumerate(NAMES):
-        if mute[i]:
+    def frame(beat):
+        return round(beat * 60 * RATE / bpm)
+
+    offset = frame(start)
+    mix = array.array("i", [0]) * (frame(doc["lengthQN"]) - offset)
+    for i, r in enumerate(ROLES):
+        if r not in doc or mute[i]:
             continue
         for _, at, d, p, v, _ in doc[r]:
-            if at < start:
+            if at + d <= start:
                 continue
-            pos = frame(at) - frame(start)
-            for j, s in enumerate(tone(p, frame(at + d) - frame(at), i)):
-                data[pos + j] += s * v // 100
+            pos = frame(at) - offset
+            samples = tone(p, frame(at + d) - frame(at), i)
+            for j in range(max(0, -pos), len(samples)):
+                mix[pos + j] += samples[j] * v // 100
+    peak = max(max(mix, default=0), -min(mix, default=0), 30000)
+    data = array.array("h", (s * 30000 // peak for s in mix))
     if sys.byteorder == "big":
         data.byteswap()
     with wave.open(str(path), "wb") as f:
@@ -46,6 +75,8 @@ def render(path, doc, bpm, mute, start=0):
 
 
 def vlq(num):
+    if num < 0:
+        raise ValueError("Unordered MIDI")
     b = [num & 127]
     while num >= 128:
         num >>= 7
@@ -57,26 +88,36 @@ def midi(path, doc, bpm):
     def chunk(tag, data):
         return tag + struct.pack(">I", len(data)) + data
 
-    buf = chunk(b"MThd", struct.pack(">HHH", 1, 3, 480))
+    roles = [r for r in ROLES if r in doc]
+    total = doc["lengthQN"] * 480
+    buf = chunk(b"MThd", struct.pack(">HHH", 1, 1 + len(roles), 480))
     buf += chunk(
         b"MTrk",
         b"\0\xff\x51\x03"
         + round(60_000_000 / bpm).to_bytes(3, "big")
-        + vlq(16 * 480)
+        + vlq(total)
         + b"\xff\x2f\0",
     )
-    for i, r in enumerate(NAMES):
-        body = bytes([0, 255, 3, len(r)]) + r.encode() + bytes([0, 192 + i, i * 10])
-        last = 0
+    for i, r in enumerate(roles):
+        ch = 9 if r == "drums" else i
+        body = bytearray([0, 255, 3, len(r)]) + r.encode()
+        if PROGRAMS[i] is not None:
+            body.extend([0, 192 + ch, PROGRAMS[i]])
+        events = []
         for _, at, d, p, v, _ in doc[r]:
-            body += (
-                vlq(round(at * 480) - last)
-                + bytes([144 + i, p, v])
-                + vlq(round(d * 480))
-                + bytes([128 + i, p, 0])
-            )
-            last = round((at + d) * 480)
-        buf += chunk(b"MTrk", body + vlq(16 * 480 - last) + b"\xff\x2f\0")
+            events.append((round(at * 480), 144 + ch, p, v))
+            events.append((round((at + d) * 480), 128 + ch, p, 0))
+        last = 0
+        # Release before retrigger. Merge overlapping unisons until the last release.
+        held = {}
+        for tick, cmd, p, v in sorted(events):
+            held[p] = held.get(p, 0) + (1 if v else -1)
+            if held[p] != int(bool(v)):
+                continue
+            body.extend(vlq(tick - last))
+            body.extend([cmd, p, v])
+            last = tick
+        buf += chunk(b"MTrk", body + vlq(total - last) + b"\xff\x2f\0")
     path.write_bytes(buf)
 
 
