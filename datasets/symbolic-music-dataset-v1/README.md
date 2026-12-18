@@ -1,10 +1,10 @@
-# Dataset V1.0
+# Symbolic Music Dataset V1.0
 
 Concorde can use this symbolic music corpus to test MIDI import, motif extraction and part completion. The dataset contains no explicit annotations for imitation, inversion or locked voices. Those constraints need separate evaluation.
 
 ## Download and use
 
-Download the four ZIP files and extract them into the same destination. The archives contain 289 files with unique paths under one shared `Loopin-Dataset-V1.0/` directory. Extract each archive separately.
+Download the four ZIP files and extract them into the same destination. The archives contain 289 files with unique paths under one shared `Symbolic-Music-Dataset-V1.0/` directory. Extract each archive separately.
 
 | Archive | Contents |
 | --- | --- |
@@ -16,7 +16,7 @@ Download the four ZIP files and extract them into the same destination. The arch
 Verify the extracted dataset and print one training example with Node.js 24.
 
 ```sh
-cd Loopin-Dataset-V1.0
+cd Symbolic-Music-Dataset-V1.0
 node scripts/check.cjs
 node scripts/load.cjs train clips4 melody_to_keys
 ```
@@ -33,8 +33,8 @@ This edition adds role mapping, time alignment, segmentation, deduplication and 
 ## SHA-256
 
 ```text
-ac9202fb894767c60a4b38c1694b6e0d82b3914d047151c4301461ac966c739d  01-core.zip
-bd4422d24c069fd2dc5bb8e37aa831f87488a4cb0b917fe6169e98fa2d078c3d  02-train.zip
-5fa221a822ed2b00e556d477d3484ccebc0c3bdd7dd53cc7f0a04f152fe3fa63  03-songs.zip
-916891e12bae663887773e707514eabdf27d2c005aceaa89198cc777086e6b08  04-pop909.zip
+84ad9e23a0b24097a3c0cdf6b1ef3ac1c1c1c5def304ca0da10f452c0ebd8f38  01-core.zip
+ccb87dba75776dc1ac77c9c37f2f841dabf96b0a8aa55be05cbc5bce6844be33  02-train.zip
+59dd11676638dff723092122ac5deaf2068a0786a33f10e9caafbc388bd74e8a  03-songs.zip
+df105b7488d67da64075bcb158f69471bd359e15c9e17fe4392463400083b890  04-pop909.zip
 ```
