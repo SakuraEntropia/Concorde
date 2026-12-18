@@ -41,23 +41,24 @@ export function shell(p,label) {
   const names=['root','b9','9','b3','3','11','#11/b5','5','b13/#5','6/13','b7','7'];
   return {root:c.root,interval,member,role:member?names[interval]:'outside-symbol'};
 }
-export function harmony({parts,key,changes,emit}) {
+export function harmony({parts,key,keyAreas=[],changes,emit}) {
   const events=[];
   for(const [role,line] of Object.entries(parts)) {
     if(role==='drums')continue;
     const mono=shape(line)==='monophonic';
     for(const [i,n] of line.entries()) {
-      const k=kernel(n.pitch,key), next=line[i+1];
+      const active=t=>keyAreas.find(s=>s.at<=t&&t<s.end)?.key??key;
+      const k=kernel(n.pitch,active(n.at)), next=line[i+1];
       const cuts=new Set([n.at,n.end]);
-      for(const c of changes) for(const t of [c.at,c.end])if(n.at<t&&t<n.end)cuts.add(t);
+      for(const c of [...changes,...keyAreas]) for(const t of [c.at,c.end])if(n.at<t&&t<n.end)cuts.add(t);
       const times=[...cuts].sort((a,b)=>a-b);
       for(const [j,t] of times.slice(0,-1).entries()) {
         const label=changes.find(c=>c.at<=t&&t<c.end)?.label??null;
         const s=shell(n.pitch,label);
-        events.push({role,id:n.id,atQN:qn(t),endQN:qn(times[j+1]),pitch:n.pitch,kernel:k,shell:s,label});
+        events.push({role,id:n.id,atQN:qn(t),endQN:qn(times[j+1]),pitch:n.pitch,kernel:kernel(n.pitch,active(t)),shell:s,label});
         if(s&&!s.member)emit('harmony.outside',n,{label,interval:s.interval},'音高不在给定和弦符号所列音集中，可作色彩或经过音。','比较最近和弦音与保留原音的听感。',t);
       }
-      if(!mono||!attack(n)||!k?.tendency||!next||n.end!==next.at||!attack(next))continue;
+      if(!mono||!attack(n)||!k?.tendency||!next||active(n.at)!==active(next.at)||n.end!==next.at||!attack(next))continue;
       if(next.pitch-n.pitch!==k.tendency)
         emit('harmony.tendency',next,{from:n.pitch,actual:next.pitch,expected:n.pitch+k.tendency,degree:k.degree},
           '大调第 '+k.degree+' 级没有按常用半音方向解决。','可改为 MIDI '+(n.pitch+k.tendency)+'，也可保留延迟或跳进。');

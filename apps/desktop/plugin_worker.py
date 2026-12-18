@@ -15,12 +15,15 @@ from plugin_host import PluginError, MAX_STATE, SUFFIXES
 RATE = 44100
 
 
-def messages(notes, bpm):
-    events = []
+def messages(notes, bpm, pedal=()):
+    events = [(t, 176, 64, value) for t, value in pedal]
     for _, t, d, p, v, _ in notes:
         events.extend([(t, 144, p, v), (t + d, 128, p, 0)])
     held = {}
     for t, cmd, p, v in sorted(events):
+        if cmd == 176:
+            yield bytes([cmd, p, v]), t * 60 / bpm
+            continue
         held[p] = held.get(p, 0) + (1 if v else -1)
         if held[p] == int(bool(v)):
             yield bytes([cmd, p, v]), t * 60 / bpm
@@ -80,7 +83,9 @@ def mix(doc, bpm, mute, start, rack, wav):
             plug = load(slots["instrument"], "instrument")
             signal = stereo(
                 plug(
-                    list(messages(doc[r], bpm)),
+                    list(
+                        messages(audio.played(doc, r), bpm, audio.pedal_events(doc, r))
+                    ),
                     duration=duration,
                     sample_rate=RATE,
                     num_channels=2,
@@ -94,7 +99,7 @@ def mix(doc, bpm, mute, start, rack, wav):
                 )
             del plug
         else:
-            signal = internal(doc[r], bpm, i, n)
+            signal = internal(audio.played(doc, r, internal=True), bpm, i, n)
         if "effect" in slots:
             fx = load(slots["effect"], "effect")
             signal = stereo(fx(signal, RATE, buffer_size=512), n)

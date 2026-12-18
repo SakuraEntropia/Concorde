@@ -42,7 +42,48 @@ def validate(data):
     require(integer(length, 16, 256) and length % 4 == 0)
     if "sections" not in doc and "genre" not in doc:
         doc.update(legacy(length))
-    require(set(doc) == {*ROLES, "harmony", "locks", "lengthQN", "genre", "sections"})
+    if "shape" in doc:
+        from dynamics import DEFAULT
+
+        shape = doc["shape"]
+        require(isinstance(shape, dict) and set(shape) == set(DEFAULT))
+        require(
+            all(
+                integer(shape[k], 0, 9999 if k == "take" else 100)
+                for k in DEFAULT
+                if k != "curve"
+            )
+        )
+        curve = shape["curve"]
+        require(
+            isinstance(curve, list)
+            and len(curve) in (0, 65)
+            and all(integer(x, 0, 100) for x in curve)
+        )
+    if "performance" in doc:
+        perf = doc["performance"]
+        require(isinstance(perf, dict) and set(perf) == {"timing", "pedal", "legato"})
+        require(
+            integer(perf["timing"], 0, 100)
+            and all(type(perf[k]) is bool for k in ("pedal", "legato"))
+        )
+    if "keyAreas" in doc:
+        areas = doc["keyAreas"]
+        require(isinstance(areas, list) and len(areas) <= 64)
+        last = 0
+        for area in areas:
+            require(isinstance(area, list) and len(area) == 3)
+            a, b, key = area
+            require(
+                integer(a, last, length - 1)
+                and integer(b, a + 1, length)
+                and key == "G:maj"
+            )
+            last = b
+    require(
+        set(doc) - {"shape", "performance", "keyAreas"}
+        == {*ROLES, "harmony", "locks", "lengthQN", "genre", "sections"}
+    )
     require(
         doc["genre"] in GENRES
         and isinstance(doc["sections"], list)
@@ -85,21 +126,23 @@ def validate(data):
             )
             require(
                 all(
-                    type(x) in (float, int) and 0 <= x <= length and x * 4 == int(x * 4)
+                    type(x) in (float, int)
+                    and 0 <= x <= length
+                    and abs(x * 12 - round(x * 12)) < 1e-8
                     for x in (t, d)
                 )
             )
             require(
                 prior <= t
                 and 0 < d <= 4
-                and t + d <= length
+                and round((t + d) * 12) <= length * 12
                 and integer(p, 36, 84)
                 and integer(v, 1, 127)
                 and integer(tie, 0, 0)
             )
-            ends = [end for end in ends if end > t]
+            ends = [end for end in ends if end > round(t * 12)]
             require(len(ends) < (8 if r in ("keys", "drums") else 1))
-            ends.append(t + d)
+            ends.append(round((t + d) * 12))
             prior = t
             notes[ident] = event
     locks = doc["locks"]

@@ -2,6 +2,7 @@
 
 import array, functools, math, random, struct, subprocess, sys, wave
 from session import ROLES
+from performance import played, pedal_events
 
 RATE = 22050
 PROGRAMS = (0, 71, 48, 33, 25, None)
@@ -58,7 +59,7 @@ def render(path, doc, bpm, mute, start=0):
     for i, r in enumerate(ROLES):
         if r not in doc or mute[i]:
             continue
-        for _, at, d, p, v, _ in doc[r]:
+        for _, at, d, p, v, _ in played(doc, r, internal=True):
             if at + d <= start:
                 continue
             pos = frame(at) - offset
@@ -104,17 +105,20 @@ def midi(path, doc, bpm):
         body = bytearray([0, 255, 3, len(r)]) + r.encode()
         if PROGRAMS[i] is not None:
             body.extend([0, 192 + ch, PROGRAMS[i]])
-        events = []
-        for _, at, d, p, v, _ in doc[r]:
+        events = [
+            (round(t * 480), 176 + ch, 64, value) for t, value in pedal_events(doc, r)
+        ]
+        for _, at, d, p, v, _ in played(doc, r):
             events.append((round(at * 480), 144 + ch, p, v))
             events.append((round((at + d) * 480), 128 + ch, p, 0))
         last = 0
         # Release before retrigger. Merge overlapping unisons until the last release.
         held = {}
         for tick, cmd, p, v in sorted(events):
-            held[p] = held.get(p, 0) + (1 if v else -1)
-            if held[p] != int(bool(v)):
-                continue
+            if cmd != 176 + ch:
+                held[p] = held.get(p, 0) + (1 if v else -1)
+                if held[p] != int(bool(v)):
+                    continue
             body.extend(vlq(tick - last))
             body.extend([cmd, p, v])
             last = tick

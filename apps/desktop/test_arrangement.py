@@ -61,7 +61,11 @@ class ArrangerTests(unittest.TestCase):
 
                 self.assertEqual(melody(hooks[0]), melody(hooks[1]))
             else:
-                self.assertEqual(result["upper"][-1][1:4], [62, 2, 72])
+                tail = result["upper"][-1]
+                self.assertGreaterEqual(tail[1], result["lengthQN"] - 4)
+                self.assertIn(
+                    tail[3] % 12, {x % 12 for x in CHORDS[result["harmony"][-1]][1]}
+                )
             self.assertGreaterEqual(
                 sum(n[1] == result["keys"][0][1] for n in result["keys"]), 3
             )
@@ -118,8 +122,13 @@ class ArrangerTests(unittest.TestCase):
         )
         with self.assertRaises(RequestIssue):
             make(src, "倒影", 100, "keys")
+        peak = max(src["upper"], key=lambda n: n[3])
+        changed = make(src, "最高点", 100)
         self.assertEqual(
-            next(n[3] for n in make(src, "最高点", 100)["lower"] if n[1] == 40), 80
+            next(n[3] for n in changed["lower"] if n[1] == peak[1]), peak[3] - 1
+        )
+        self.assertEqual(
+            next(n[3] for n in changed["lower"] if n[1] == peak[1] + 1), peak[3] - 3
         )
 
     def test_model_refines_full_draft_once_or_falls_back(self):

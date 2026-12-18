@@ -107,7 +107,12 @@ def pulse(doc, phrases, text, style, imitate):
         pluck = [[f"ornament-{int(t * 4)}", t, 0.5, 69, 58, 0]]
     doc["pluck"] = pluck
     # Anticipate beat three in the recurring vocal hook, holding its original end.
-    if push:
+    if (
+        push
+        and genre == "摇滚"
+        and "shape" not in doc
+        and not any(k in text for k in ("三连音", "弱起", "切分", "休止"))
+    ):
         for a, notes, s in by_bar("upper"):
             if (
                 s["role"] not in ("hook", "verse", "solo")
@@ -128,7 +133,12 @@ def pulse(doc, phrases, text, style, imitate):
             if n[1] % 1 == 0 or (not straight and n[3] in (41, 43, 45))
         ]
     # A turn is a single brief gesture, never a perpetual extra ostinato.
-    if len(pluck) > 1 and "不要点缀" not in text and "不要装饰" not in text:
+    if (
+        (genre == "摇滚" or "点缀" in text or "装饰" in text)
+        and len(pluck) > 1
+        and "不要点缀" not in text
+        and "不要装饰" not in text
+    ):
         for s in doc["sections"][1:]:
             if s["role"] not in ("peak", "hook", "return", "solo", "layer"):
                 continue

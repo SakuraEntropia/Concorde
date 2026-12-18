@@ -214,16 +214,6 @@ def voice_lead(out, phrases, source_doc=None):
                     create(b - 2, 2, target, v - 5),
                 ]
             )
-        # Preserve a sustained, reachable dramatic peak for the counterpoint operation.
-        if part["role"] == "peak" and out["genre"] == "配乐":
-            crest = part["startQN"] + 4 * ((part["endQN"] - part["startQN"]) // 8)
-            if (
-                a <= crest
-                and crest + 2 <= b
-                and not (q["cadence"] and crest + 2 > b - 3)
-            ):
-                local = [n for n in local if not crest <= n[1] < crest + 2]
-                local.extend([create(crest, 1, 81, 105), create(crest + 1, 1, 81, 96)])
         melody = sorted(
             [n for n in melody if not a <= n[1] < b] + local, key=lambda n: n[1]
         )
@@ -248,7 +238,7 @@ def inspect(doc):
             root = 36 + pitch % 12
             cadence = bool(
                 actual
-                and actual[-1][2] == pitch
+                and actual[-1][2] % 12 == pitch % 12
                 and any(
                     n[1] <= b - 1 < n[1] + n[2] and n[3] % 12 == root % 12
                     for n in doc["bass"]

@@ -187,8 +187,12 @@ def generate(text, choice, seed):
         )
         if total:
             count = int(total[1])
-            if not max(4, len(rows)) <= count <= 64:
-                raise RequestIssue(f"这首歌需要 {max(4, len(rows))} 到 64 小节。")
+            if not 4<=count<=64:raise RequestIssue("请指定 4 到 64 小节。")
+            for optional in ("space","riff","break","outro","build","close"):
+                if len(rows)<=count:break
+                idx=next((i for i,r in enumerate(rows) if r[2]==optional),None)
+                if idx is not None:rows.pop(idx)
+            while len(rows)>count:rows.pop(-2)
             # Allocate integer bars proportionally, guaranteeing one per section.
             weights = [r[1] for r in rows]
             sizes = [1] * len(rows)

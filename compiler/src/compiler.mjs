@@ -36,7 +36,7 @@ export function compilePlan(config,length){
     if(at<0||at>=length)throw Error('Exception outside score');
     return {rule,id,at,reason};
   });
-  return {enabled,policy,key,beat,instruments,exceptions,changes:intervals(config.chords,length,'label'),
+  return {enabled,policy,key,beat,instruments,exceptions,keyAreas:intervals(config.keyAreas,length,"key"),changes:intervals(config.chords,length,'label'),
     sections:intervals(config.sections,length,'name').map((s,i)=>({...s,theme:config.sectionThemes?.[i]??s.name}))};
 }
 

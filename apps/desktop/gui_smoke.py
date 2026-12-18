@@ -5,6 +5,7 @@ import time
 from copy import deepcopy
 from unittest.mock import patch
 from main import Desk, MAC
+import curve_editor
 from session import ROLES
 import projects
 from pathlib import Path
@@ -68,6 +69,30 @@ def smoke():
             assert m.panel and m.panel.track.current() == 0
             m.panel.close()
             initial = deepcopy(m.doc)
+            x, y, w, h = m.curve_box
+            for event, u, v in [
+                ("<ButtonPress-1>", 0, 1),
+                ("<B1-Motion>", 0.7, 0),
+                ("<ButtonRelease-1>", 1, 1),
+            ]:
+                m.c.event_generate(event, x=round(x + w * u), y=round(y + h * v))
+                root.update()
+            assert (
+                m.doc["shape"]["curve"][45] == 100 and m.doc["shape"]["curve"][0] == 0
+            )
+            win = curve_editor.editor(m)
+            root.update()
+            win.event_generate("<Return>")
+            root.update()
+            if win.winfo_exists():
+                win.destroy()
+            m.undo()
+            assert m.doc == initial
+            click(m.split + m.sidebar - 135, 178)
+            wait()
+            assert m.doc["shape"]["take"] == 1 and not m.preview, (m.message, m.status)
+            m.undo()
+            assert m.doc == initial
             count = len(m.past)
             click(m.split + 115, 300)
             wait()

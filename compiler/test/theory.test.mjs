@@ -77,3 +77,9 @@ test('generation hides targets even with theory enabled, review names protected 
   assert.deepEqual(feedback(clip,p).theory.llm.preserveRoles,['lead']);
   row.events[0][2]=60;assert.deepEqual(first,generation(importClip(row),p));
 });
+
+test('a local key change reinterprets a held F sharp under G major',()=>{
+  const doc=analyze({key:'C:maj',keyAreas:[[1,2,'G:maj']]},[['held',0,2,66,78,0]]);
+  assert.deepEqual(doc.features.harmony.events.map(n=>n.kernel.degree),[null,7]);
+  assert.throws(()=>analyze({keyAreas:[[0,2,'C:maj'],[1,2,'G:maj']]}));
+});

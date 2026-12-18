@@ -3,6 +3,7 @@
 from copy import deepcopy
 from hashlib import blake2b
 
+import dynamics
 import phrase_plan
 import orchestration
 import part_writing
@@ -16,6 +17,8 @@ STYLES = ("电影", "抒情", "电子", "流行")
 # Relative to C4. Close voicings keep the inner voices in the same register.
 CHORDS = {
     "G:maj": (7, (-1, 2, 7)),
+    "F:min": (5, (0, 5, 8)),
+    "E:7": (4, (2, 4, 8, 11)),
     "D:7": (2, (0, 2, 6, 9)),
     "C:maj": (0, (0, 4, 7)),
     "A:min7": (9, (0, 4, 7, 9)),
@@ -101,8 +104,9 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     form = (
         generate(text, genre, seed)
         if span is None
-        else {k: doc[k] for k in ("genre", "sections", "lengthQN")}
+        else {k: deepcopy(doc[k]) for k in ("genre", "sections", "lengthQN")}
     )
+    knobs, energies, drawn = dynamics.levels({} if partial else doc, text, form)
     genre = form["genre"]
     span = span or (0, form["lengthQN"])
     sections = form["sections"]
@@ -111,6 +115,12 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
         style = style_for(text)
     out = project()
     out.update(form)
+    if "shape" in doc and not partial:
+        out["shape"] = deepcopy(doc["shape"])
+    if partial and "keyAreas" in doc:
+        out["keyAreas"] = deepcopy(doc["keyAreas"])
+    if not partial:
+        out["performance"] = dynamics.play_profile(text, knobs)
     harmony = []
     for part in sections:
         for pos, t in enumerate(range(part["startQN"], part["endQN"], 4)):
@@ -118,20 +128,31 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                 chord = doc["harmony"][t // 4]
             else:
                 chord = progression(genre, part, pos, t // 4, style)
+                if partial and any(a <= t < b for a, b, _ in doc.get("keyAreas", [])):
+                    chord = doc["harmony"][t // 4]
                 if t == form["lengthQN"] - 4 and genre != "现代":
                     chord = "C:maj"
             harmony.append(chord)
     phrases = phrase_plan.plan(form)
-    performance = orchestration.schedule(form, phrases, text)
+    performance = orchestration.schedule(
+        form, phrases, text, energies if drawn else None
+    )
     if "keys" in tracks:
         phrase_plan.shape_harmony(harmony, phrases, span)
+        if partial:
+            for a, b, _ in doc.get("keyAreas", []):
+                harmony[a // 4 : b // 4] = doc["harmony"][a // 4 : b // 4]
+        if not partial:
+            changes = dynamics.harmonize(harmony, text, energies, span, knobs)
+            if changes:
+                out["keyAreas"] = changes
     cadential_bars = {q["endQN"] - 4 for q in phrases if q["cadence"]}
     out["harmony"] = harmony
-    peak = max(sections, key=lambda part: part["energy"])
-    crest = peak["startQN"] + 4 * ((peak["endQN"] - peak["startQN"]) // 8)
     classical, rock, modern = genre == "古典", genre == "摇滚", genre == "现代"
     fingerprint = blake2b(text.strip().encode(), digest_size=16).digest()
     inverse = "倒影" in text or "invert" in text
+    if inverse and "动机" in text:
+        seed = [2 * seed[0] - p for p in seed]
     imitate = inverse or any(w in text for w in ("模仿", "复调", "卡农", "canon"))
     quiet, dance = style == 1, style == 2
 
@@ -156,6 +177,9 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
             energy = max(5, energy - pos * 5)
         if role in ("build", "layer"):
             energy = min(99, energy + pos * 5)
+        if drawn:
+            energy = energies[bar]
+        energy = dynamics.clamp(energy + (knobs["density"] - 50) // 2)
         dense = energy >= 75
         sparse = energy <= 30
         repeat = role in ("hook", "verse", "riff", "outro", "return")
@@ -196,8 +220,6 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                     if j % 2 == 0
                     else chord_tone(p + variation - 1, (0, 2, 4, 5, 7, 9, 11))
                 )
-            if beat in (crest, crest + 1) and role == "peak":
-                p = 81
             if final:
                 if modern or genre == FREE:
                     p = seed[j % len(seed)]
@@ -214,13 +236,13 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                     2
                     if final and j == 2
                     else 0.5
-                    if (dense and j in (1, 3) and beat != crest + 1)
+                    if (dense and j in (1, 3))
                     or (role in ("build", "develop", "variation") and j == 3)
                     else 1,
                     p,
                     80 + lift + (6 if j == 0 else -j),
                 )
-                if dense and j == 1 and beat != crest + 1 and not final:
+                if dense and j == 1 and not final:
                     add("upper", beat + 0.5, 0.5, chord_tone(p + 2, tones), 72 + lift)
             if beat and (not final or j == 0) and (not sparse or j == 0):
                 prev = next(
@@ -338,6 +360,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                 add("drums", t + 3.25 + k * 0.25, 0.25, p, 59 + lift + k * 5, 3)
     if "upper" in tracks:
         phrase_plan.voice_lead(out, phrases, doc if partial else None)
+        dynamics.realize(out, phrases, text, energies, knobs, drawn, CHORDS, seed)
     if "lower" in tracks:
         melody = out["upper"] if "upper" in tracks else doc["upper"]
         for n in out["lower"]:
@@ -361,6 +384,8 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
         notes.sort(key=lambda n: (n[1], n[3]))
     part_writing.pulse(out, phrases, text, style, imitate)
     orchestration.govern(out, performance, tracks, span)
+    if "持续低音" in text and "bass" in tracks:
+        dynamics.pedal_bass(out)
     part_writing.finish(out, CHORDS, tracks, doc, imitate)
     return out
 
@@ -397,8 +422,16 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO):
                 continue
             fresh.append(n)
         out[role] = sorted(keep + fresh, key=lambda n: (n[1], n[3]))
-    for field in ("harmony", "genre", "sections", "lengthQN"):
+    for field in (
+        ("harmony",) if control else ("harmony", "genre", "sections", "lengthQN")
+    ):
         out[field] = generated[field]
+    if not control:
+        for field in ("performance", "keyAreas"):
+            if field in generated:
+                out[field] = generated[field]
+            else:
+                out.pop(field, None)
     changed = [r for r in tracks if doc[r] != out[r]]
     if not changed:
         raise RequestIssue("选区已符合该编配，试试另一种风格或扩大选区。")
@@ -417,5 +450,16 @@ def demo():
     song = material(seed, "First Light", genre="配乐")
     for role in ("upper", "lower"):
         song[role] = seed[role] + [n for n in song[role] if n[1] >= 16]
+    # First Light includes a held pitch for the professional interval exercise.
+    peak = next(s for s in song["sections"] if s["role"] == "peak")
+    a = peak["startQN"] + 4
+    song["upper"] = [n for n in song["upper"] if not a <= n[1] < a + 4]
+    song["upper"].extend(
+        [
+            [dynamics.note_id(a), a, 2, 83, 101, 0],
+            [dynamics.note_id(a + 2), a + 2, 2, 76, 85, 0],
+        ]
+    )
+    song["upper"].sort(key=lambda n: n[1])
     song["locks"] = seed["locks"]
     return song

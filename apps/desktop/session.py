@@ -85,6 +85,8 @@ def score_packet(doc, modern):
         from part_writing import features
 
         plan["partWriting"] = features(doc)
+        plan["keyAreas"] = doc.get("keyAreas", [])
+        plan["shape"] = doc.get("shape", {})
 
         plan["orchestration"] = facts(doc)
 

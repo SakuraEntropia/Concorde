@@ -5,6 +5,7 @@ from tkinter import filedialog, ttk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
+import curve_editor
 import audio
 from app_icon import set_icon
 from orchestration import regions
@@ -38,10 +39,10 @@ def pitch(p):
     return "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split()[p % 12] + str(p // 12 - 1)
 
 
-class Desk(FileMenu):
+class Desk(FileMenu, curve_editor.CurveLane):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.6   /   First Light")
+        root.title("Concorde 0.7   /   First Light")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -285,7 +286,7 @@ class Desk(FileMenu):
         c.create_image(29, 27, image=self.logo)
         self.txt(55, 26, "Concorde", INK, 17, True)
         mark = " ●" if self.dirty else ""
-        self.root.title(f"Concorde 0.6   /   {self.title}{mark}")
+        self.root.title(f"Concorde 0.7   /   {self.title}{mark}")
         self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
         self.button(
             216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
@@ -547,8 +548,7 @@ class Desk(FileMenu):
             self.keep.place_forget()
             self.drop.place_forget()
             if not self.control:
-                self.txt(S + 18, 196, "你想听什么样的音乐？", INK, 19, True)
-                self.txt(S + 18, 224, "说说心情、场景，或你喜欢的风格。", MUTED, 13)
+                self.lane(S, P)
                 ideas = ideas_for(self.genre)
                 for i, (label, prompt) in enumerate(ideas):
                     self.button(
@@ -890,7 +890,7 @@ class Desk(FileMenu):
         )
 
     def hover(self, e):
-        cursor = "hand2" if self.hit(e) else ""
+        cursor = "hand2" if self.hit(e) else "crosshair" if self.on_curve(e) else ""
         if (
             self.split + 14 <= e.x <= self.split + self.sidebar - 14
             and 137 <= e.y <= 163
@@ -921,6 +921,9 @@ class Desk(FileMenu):
                 return
             self.drag = ("control",)
             self.slide(e.x)
+            return
+        if self.on_curve(e):
+            self.paint_curve(e)
             return
         if e.x >= self.split or self.busy:
             return
@@ -980,7 +983,9 @@ class Desk(FileMenu):
         if not self.drag:
             return
         kind = self.drag[0]
-        if kind == "control":
+        if kind == "curve":
+            self.paint_curve(e)
+        elif kind == "control":
             self.slide(e.x)
         elif kind == "resize":
             self.splitter = 2 * (clamp(self.drag[2] + self.drag[1] - e.y, 0, 64) // 2)
@@ -996,6 +1001,13 @@ class Desk(FileMenu):
             self.draw()
 
     def release(self, e):
+        if self.drag and self.drag[0] == "curve":
+            self.paint_curve(e)
+            shape = self.drawing
+            self.drawing = self.drag = None
+            curve_editor.apply(self, shape)
+            self.draw()
+            return
         if (
             self.drag
             and self.drag[0] in ("pitch", "velocity")
@@ -1171,10 +1183,12 @@ class Desk(FileMenu):
         self.entry.insert("1.0", text)
         self.send(text)
 
-    def send(self, text=None):
+    def send(self, text=None, *, shape=None):
         if self.preview or self.busy:
             return
         self.history = text or self.entry.get("1.0", "end-1c").strip()
+        if not self.control and not self.history and (shape or self.doc.get("shape")):
+            self.history = self.doc["genre"] if self.genre == AUTO else self.genre
         self.inline = False
         self.c.focus_set()
         self.busy = True
@@ -1184,7 +1198,7 @@ class Desk(FileMenu):
         original = self.doc
         f = self.pool.submit(
             compose,
-            original,
+            original if shape is None else dict(original, shape=shape),
             self.history,
             NAMES[self.role],
             self.span,

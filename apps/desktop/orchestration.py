@@ -83,7 +83,7 @@ def directives(text, form):
     return constraints
 
 
-def schedule(form, phrases, text):
+def schedule(form, phrases, text, levels=None):
     """Assign foreground, supporting instruments and rests on a beat grid."""
     length = form["lengthQN"]
     genre = form["genre"]
@@ -94,6 +94,8 @@ def schedule(form, phrases, text):
         part = form["sections"][q["section"]]
         role, energy = part["role"], part["energy"]
         for t in range(a, b):
+            if levels is not None:
+                energy = levels[t // 4]
             pos, left = t - a, b - t
             active = {"upper"}
             if genre == "摇滚":
@@ -172,6 +174,13 @@ def schedule(form, phrases, text):
                 active -= {"drums", "pluck"}
             if t == length - 1 and role == "dissolve":
                 active = {"upper"}
+            if levels is not None:
+                if energy < 25:
+                    active -= {"lower", "pluck", "drums"}
+                if energy > 78:
+                    active |= {"bass", "drums", "keys"}
+                if energy > 89:
+                    active.add("lower")
             if q["cadence"] and left <= 4:
                 active.add("bass")
             for r in ROLES:
@@ -216,15 +225,16 @@ def materialize(notes, mask):
     for n in notes:
         t, d = n[1:3]
         start = t
-        while start < t + d and not mask[int(start)]:
+        stop = round((t + d) * 12) / 12
+        while start < stop and not mask[int(start)]:
             start = int(start) + 1
-        if start >= t + d:
+        if start >= stop:
             continue
         end = start
-        while end < t + d and mask[int(end)]:
-            end = min(t + d, int(end) + 1)
+        while end < stop and mask[int(end)]:
+            end = min(stop, int(end) + 1)
         note = n.copy()
-        note[1], note[2] = start, end - start
+        note[1], note[2] = start, round((end - start) * 12) / 12
         if start != t:
             note[0] += f"-in{start}"
         if start and not mask[int(start) - 1]:
