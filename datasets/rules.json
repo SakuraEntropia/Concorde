@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "evidence": {
+    "recall": [
+      "P01",
+      "P02",
+      "P05",
+      "P06",
+      "P07"
+    ],
+    "dilate": [
+      "P03",
+      "P09",
+      "W77"
+    ],
+    "redistribute_time": [
+      "P08"
+    ],
+    "edit_local": [
+      "P10",
+      "P11",
+      "P12",
+      "B108"
+    ],
+    "foreshadow": [
+      "W75",
+      "W77"
+    ],
+    "disguise": [
+      "B108"
+    ],
+    "alternate": [
+      "P04",
+      "P05",
+      "P06",
+      "P07"
+    ],
+    "combine_voices": [
+      "W78"
+    ]
+  },
+  "reviewOnly": [
+    "P13",
+    "P14",
+    "P15"
+  ],
+  "policy": {
+    "hard": [
+      "explicit_user_locks",
+      "valid_time",
+      "allowed_edit_extent",
+      "required_voice_count"
+    ],
+    "soft": [
+      "identity_goal_by_section",
+      "kernel",
+      "shell",
+      "tendency",
+      "voice_independence",
+      "playability_preference",
+      "contrast_to_previous"
+    ],
+    "on_conflict": "返回冲突证据与至少一个取舍建议，不自行放宽硬锁",
+    "unknown_harmony": "保留多种调性和和弦解释。不可观察的维度不打分。",
+    "weights": null
+  },
+  "pop909": null
+}

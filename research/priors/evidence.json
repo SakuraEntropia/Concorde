@@ -1,0 +1,498 @@
+{
+  "schema": "concorde.evidence.1",
+  "time_note": "秒，近似定位。last_onset_s 为最后起音，并非片段结束。曲号以本地文件名为准。",
+  "status": "自动转写与同源录音特征核对，非总谱或人工听辨标注。",
+  "n_tracks": {
+    "local": 134,
+    "audio": 133,
+    "transcribed": 132
+  },
+  "matches": [
+    {
+      "case": "P01",
+      "evidence": "correspondence",
+      "source": {
+        "track": "2.03",
+        "title": "reBirth ft. Takeshi Saito",
+        "start_s": 55.62,
+        "last_onset_s": 61.88,
+        "alignment_s": -0.8,
+        "salience_top3": 15,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.17",
+        "title": "reBirth; Arranged",
+        "start_s": 56.15,
+        "last_onset_s": 62.39,
+        "alignment_s": -0.3,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "events": 17,
+      "matched": 17,
+      "estimated_semitones": 1,
+      "exceptions": {},
+      "source_span": 6.261,
+      "target_span": 6.24,
+      "affine_time_slope": 0.9919,
+      "affine_rmse_ms": 18,
+      "interpretation": "两个版本中的同形材料。另一个位置 P02 指向同一目标，不是独立证据。"
+    },
+    {
+      "case": "P02",
+      "evidence": "correspondence",
+      "source": {
+        "track": "2.03",
+        "title": "reBirth ft. Takeshi Saito",
+        "start_s": 23.4,
+        "last_onset_s": 29.62,
+        "alignment_s": -0.8,
+        "salience_top3": 15,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.17",
+        "title": "reBirth; Arranged",
+        "start_s": 56.15,
+        "last_onset_s": 62.39,
+        "alignment_s": -0.3,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "events": 17,
+      "matched": 17,
+      "estimated_semitones": 1,
+      "exceptions": {},
+      "source_span": 6.22,
+      "target_span": 6.24,
+      "affine_time_slope": 1.0019,
+      "affine_rmse_ms": 14,
+      "interpretation": "同形材料在源轨更早出现。"
+    },
+    {
+      "case": "P03",
+      "evidence": "correspondence",
+      "source": {
+        "track": "2.02",
+        "title": "Faith",
+        "start_s": 66.65,
+        "last_onset_s": 71.12,
+        "alignment_s": 0.0,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.26",
+        "title": "Prushka Sequence",
+        "start_s": 36.07,
+        "last_onset_s": 41.49,
+        "alignment_s": -0.2,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 12,
+      "estimated_semitones": 12,
+      "exceptions": {},
+      "source_span": 4.47,
+      "target_span": 5.42,
+      "affine_time_slope": 1.2064,
+      "affine_rmse_ms": 52,
+      "interpretation": "保留音型并改变时间尺度。"
+    },
+    {
+      "case": "P04",
+      "evidence": "correspondence",
+      "source": {
+        "track": "3.1-02",
+        "title": "Old Stories",
+        "start_s": 4.18,
+        "last_onset_s": 6.53,
+        "alignment_s": 0.0,
+        "salience_top3": 9,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.13",
+        "title": "Awakening Mystery",
+        "start_s": 4.0,
+        "last_onset_s": 6.47,
+        "alignment_s": -0.3,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "events": 10,
+      "matched": 10,
+      "estimated_semitones": 4,
+      "exceptions": {},
+      "source_span": 2.35,
+      "target_span": 2.469,
+      "affine_time_slope": 1.0605,
+      "affine_rmse_ms": 19,
+      "interpretation": "交替音型，可能承担伴奏作用，不能由相似性断言人物主题。"
+    },
+    {
+      "case": "P05",
+      "evidence": "correspondence",
+      "source": {
+        "track": "1.01",
+        "title": "Made in Abyss",
+        "start_s": 25.07,
+        "last_onset_s": 28.54,
+        "alignment_s": -2.0,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.13",
+        "title": "Awakening Mystery",
+        "start_s": 53.09,
+        "last_onset_s": 56.45,
+        "alignment_s": -0.3,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 12,
+      "estimated_semitones": -10,
+      "exceptions": {},
+      "source_span": 3.47,
+      "target_span": 3.361,
+      "affine_time_slope": 0.9686,
+      "affine_rmse_ms": 6,
+      "interpretation": "源窗口同发八度保留下方，手动扩展核对；目标为同一录音的三次出现之一。"
+    },
+    {
+      "case": "P06",
+      "evidence": "correspondence",
+      "source": {
+        "track": "1.01",
+        "title": "Made in Abyss",
+        "start_s": 25.07,
+        "last_onset_s": 28.54,
+        "alignment_s": -2.0,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.13",
+        "title": "Awakening Mystery",
+        "start_s": 106.43,
+        "last_onset_s": 109.76,
+        "alignment_s": -0.3,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 12,
+      "estimated_semitones": -10,
+      "exceptions": {},
+      "source_span": 3.47,
+      "target_span": 3.329,
+      "affine_time_slope": 0.9552,
+      "affine_rmse_ms": 7,
+      "interpretation": "源窗口同发八度保留下方，手动扩展核对；目标为同一录音的三次出现之一。"
+    },
+    {
+      "case": "P07",
+      "evidence": "correspondence",
+      "source": {
+        "track": "1.01",
+        "title": "Made in Abyss",
+        "start_s": 25.07,
+        "last_onset_s": 28.54,
+        "alignment_s": -2.0,
+        "salience_top3": 10,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.13",
+        "title": "Awakening Mystery",
+        "start_s": 149.1,
+        "last_onset_s": 152.43,
+        "alignment_s": -0.3,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 12,
+      "estimated_semitones": -10,
+      "exceptions": {},
+      "source_span": 3.47,
+      "target_span": 3.329,
+      "affine_time_slope": 0.959,
+      "affine_rmse_ms": 7,
+      "interpretation": "源窗口同发八度保留下方，手动扩展核对；目标为同一录音的三次出现之一。"
+    },
+    {
+      "case": "P08",
+      "evidence": "correspondence",
+      "source": {
+        "track": "1.36",
+        "title": "Underground River (ft. Raj Ramayya)",
+        "start_s": 41.02,
+        "last_onset_s": 48.49,
+        "alignment_s": -0.1,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "3.2-16",
+        "title": "Counterpoint of Abyss",
+        "start_s": 199.77,
+        "last_onset_s": 206.99,
+        "alignment_s": -0.1,
+        "salience_top3": 15,
+        "rotation_rank": 1
+      },
+      "events": 15,
+      "matched": 15,
+      "estimated_semitones": -7,
+      "exceptions": {},
+      "source_span": 7.469,
+      "target_span": 7.219,
+      "affine_time_slope": 0.8887,
+      "affine_rmse_ms": 329,
+      "interpretation": "目标后六个位置折叠同起音的八度，取低音。自动转写的时间结构只作为候选。",
+      "timing_groups_s": [
+        [
+          3.51,
+          1.959,
+          2.0
+        ],
+        [
+          4.399,
+          0.92,
+          1.9
+        ]
+      ]
+    },
+    {
+      "case": "P09",
+      "evidence": "short_pattern",
+      "source": {
+        "track": "3.1-04",
+        "title": "Sëgûr",
+        "start_s": 44.97,
+        "last_onset_s": 46.81,
+        "alignment_s": -0.1,
+        "salience_top3": 9,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.20",
+        "title": "Hail Hex",
+        "start_s": 65.5,
+        "last_onset_s": 68.4,
+        "alignment_s": -0.3,
+        "salience_top3": 8,
+        "rotation_rank": 1
+      },
+      "events": 9,
+      "matched": 9,
+      "estimated_semitones": 12,
+      "exceptions": {},
+      "source_span": 1.84,
+      "target_span": 2.9,
+      "affine_time_slope": 1.5714,
+      "affine_rmse_ms": 6,
+      "interpretation": "短而规则的型，作为时值拉伸样本，主题身份待核。"
+    },
+    {
+      "case": "P10",
+      "evidence": "local_edit_hypothesis",
+      "source": {
+        "track": "1.27",
+        "title": "The First Layer",
+        "start_s": 10.02,
+        "last_onset_s": 13.89,
+        "alignment_s": -0.5,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.09",
+        "title": "The Fourth Layer",
+        "start_s": 20.61,
+        "last_onset_s": 24.74,
+        "alignment_s": -0.1,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 11,
+      "estimated_semitones": -11,
+      "exceptions": {
+        "5": -2
+      },
+      "source_span": 3.871,
+      "target_span": 4.13,
+      "affine_time_slope": 1.0704,
+      "affine_rmse_ms": 5,
+      "interpretation": "移位后第五个起音相差两半音。可能存在并行声部竞争。"
+    },
+    {
+      "case": "P11",
+      "evidence": "local_edit_hypothesis",
+      "source": {
+        "track": "1.27",
+        "title": "The First Layer",
+        "start_s": 20.43,
+        "last_onset_s": 24.32,
+        "alignment_s": -0.3,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.09",
+        "title": "The Fourth Layer",
+        "start_s": 35.98,
+        "last_onset_s": 40.09,
+        "alignment_s": -0.1,
+        "salience_top3": 11,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 11,
+      "estimated_semitones": 1,
+      "exceptions": {
+        "2": -4
+      },
+      "source_span": 3.891,
+      "target_span": 4.11,
+      "affine_time_slope": 1.0628,
+      "affine_rmse_ms": 14,
+      "interpretation": "移位后第二个起音相差四半音。不能排除分轨误差。"
+    },
+    {
+      "case": "P12",
+      "evidence": "local_edit_hypothesis",
+      "source": {
+        "track": "2.03",
+        "title": "reBirth ft. Takeshi Saito",
+        "start_s": 46.77,
+        "last_onset_s": 51.01,
+        "alignment_s": -0.7,
+        "salience_top3": 9,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.17",
+        "title": "reBirth; Arranged",
+        "start_s": 57.92,
+        "last_onset_s": 62.16,
+        "alignment_s": -0.3,
+        "salience_top3": 8,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 11,
+      "estimated_semitones": 13,
+      "exceptions": {
+        "12": -4
+      },
+      "source_span": 4.24,
+      "target_span": 4.241,
+      "affine_time_slope": 0.997,
+      "affine_rmse_ms": 12,
+      "interpretation": "前十一处同形，最后一处不同，疑似局部出口变化。"
+    },
+    {
+      "case": "P13",
+      "evidence": "uncertain",
+      "source": {
+        "track": "1.23",
+        "title": "Hanezeve Caradhina (ft. Takeshi Saito)",
+        "start_s": 23.71,
+        "last_onset_s": 26.71,
+        "alignment_s": -0.1,
+        "salience_top3": 7,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.05",
+        "title": "Hanezeve Ländler",
+        "start_s": 18.13,
+        "last_onset_s": 20.93,
+        "alignment_s": -0.7,
+        "salience_top3": 4,
+        "rotation_rank": 4
+      },
+      "events": 8,
+      "matched": 8,
+      "estimated_semitones": -2,
+      "exceptions": {},
+      "source_span": 3.0,
+      "target_span": 2.8,
+      "affine_time_slope": 0.9243,
+      "affine_rmse_ms": 57,
+      "interpretation": "目标录音对该音列的支持不足，暂缓使用。"
+    },
+    {
+      "case": "P14",
+      "evidence": "uncertain",
+      "source": {
+        "track": "1.23",
+        "title": "Hanezeve Caradhina (ft. Takeshi Saito)",
+        "start_s": 29.82,
+        "last_onset_s": 32.79,
+        "alignment_s": 0.0,
+        "salience_top3": 7,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "4.05",
+        "title": "Hanezeve Ländler",
+        "start_s": 26.59,
+        "last_onset_s": 29.37,
+        "alignment_s": -0.6,
+        "salience_top3": 3,
+        "rotation_rank": 3
+      },
+      "events": 8,
+      "matched": 8,
+      "estimated_semitones": -2,
+      "exceptions": {},
+      "source_span": 2.97,
+      "target_span": 2.781,
+      "affine_time_slope": 0.9303,
+      "affine_rmse_ms": 10,
+      "interpretation": "目标录音对该音列的支持不足，暂缓使用。"
+    },
+    {
+      "case": "P15",
+      "evidence": "confound",
+      "source": {
+        "track": "1.23",
+        "title": "Hanezeve Caradhina (ft. Takeshi Saito)",
+        "start_s": 23.71,
+        "last_onset_s": 26.33,
+        "alignment_s": -0.1,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "target": {
+        "track": "2.16",
+        "title": "Quartet for Broken Arms",
+        "start_s": 9.85,
+        "last_onset_s": 14.45,
+        "alignment_s": 0.0,
+        "salience_top3": 12,
+        "rotation_rank": 1
+      },
+      "events": 12,
+      "matched": 10,
+      "estimated_semitones": 3,
+      "exceptions": {
+        "2": -2,
+        "3": -2
+      },
+      "source_span": 2.62,
+      "target_span": 4.6,
+      "affine_time_slope": 1.7079,
+      "affine_rmse_ms": 79,
+      "interpretation": "常见分解和弦即使在两个录音都有强支持，也不能自动认定为同一主题。"
+    }
+  ]
+}

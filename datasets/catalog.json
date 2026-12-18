@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "sources": [
+    {"id":"pop909","url":"https://github.com/music-x-lab/POP909-Dataset","role":"descriptive_melody_statistics","material":"NNN/NNN.mid, MELODY","expectedWorks":909,"stateFrom":"rules.json#/pop909","redistributeRaw":false},
+    {"id":"penkin","role":"exploratory_evidence","index":"../research/priors/evidence.json","recordingsAnalyzed":133,"transcriptions":132,"reviewOnly":["P13","P14","P15"],"redistributeRaw":false},
+    {"id":"scores","role":"reference","sources":["W75","W77","W78","B108"],"index":"../research/priors/priors.json#/source_map","additionalReading":"../research/priors/README.md","redistributeRaw":false},
+    {"id":"theory","role":"conceptual_reference","concepts":["Kernel","Shell","tendency","resolution"],"index":"../research/01-motif.md","redistributeRaw":false},
+    {"id":"motif-study","role":"synthetic_diagnostic","index":"../research/experiments/listen.py","conditions":4,"transpositions":12,"templates":1},
+    {"id":"operators","role":"handwritten_priors","index":"../research/priors/priors.json","count":9}
+  ],
+  "trainingApprovedByDefault":false
+}

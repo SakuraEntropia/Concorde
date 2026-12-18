@@ -1,0 +1,246 @@
+{
+  "schema": "concorde.motif_prior.v0.1",
+  "status": "手工提出的条件先验与测试。不是已学习的统计分布，也不是自动训练标签。",
+  "source_map": {
+    "P": "evidence.json",
+    "W75": "https://franklehman.com/wp-content/uploads/2023/06/Star-Wars-Thematic-Catalogue.pdf#page=75",
+    "W77": "https://franklehman.com/wp-content/uploads/2023/06/Star-Wars-Thematic-Catalogue.pdf#page=77",
+    "W78": "https://franklehman.com/wp-content/uploads/2023/06/Star-Wars-Thematic-Catalogue.pdf#page=78",
+    "B108": "https://bearmccreary.com/the-lord-of-the-rings-episode-108/"
+  },
+  "policy": {
+    "hard": [
+      "explicit_user_locks",
+      "valid_time",
+      "allowed_edit_extent",
+      "required_voice_count"
+    ],
+    "soft": [
+      "identity_goal_by_section",
+      "kernel",
+      "shell",
+      "tendency",
+      "voice_independence",
+      "playability_preference",
+      "contrast_to_previous"
+    ],
+    "on_conflict": "返回冲突证据与至少一个取舍建议，不自行放宽硬锁",
+    "unknown_harmony": "保留多种调性和和弦解释。不可观察的维度不打分。",
+    "weights": null
+  },
+  "operators": [
+    {
+      "op": "recall",
+      "goal": "明确回归",
+      "when": "已有强主题，要求听众立刻认出",
+      "prefer_keep": [
+        "ordered_intervals",
+        "accent_groups"
+      ],
+      "allow_change": [
+        "register",
+        "instrument",
+        "entry",
+        "harmonic_context"
+      ],
+      "reject_or_review": "只对上普通音阶或分解和弦时不可推定同源",
+      "evidence": [
+        "P01",
+        "P02",
+        "P05",
+        "P06",
+        "P07"
+      ],
+      "test": "固定其他条件，把主题替换成近似干扰项，原始主题应更容易被辨认。"
+    },
+    {
+      "op": "dilate",
+      "goal": "让相同材料占更长或更短的时间",
+      "when": "镜头时长变化，要求保留动机形状",
+      "prefer_keep": [
+        "onset_ratios",
+        "ordered_intervals"
+      ],
+      "allow_change": [
+        "duration_scale",
+        "octave",
+        "articulation"
+      ],
+      "reject_or_review": "新时值无法演奏、无法落在指定时间或破坏锁定重音时拒绝",
+      "evidence": [
+        "P03",
+        "P09",
+        "W77"
+      ],
+      "test": "统一比例改变起音与独立改变发音时长分别试听。"
+    },
+    {
+      "op": "redistribute_time",
+      "goal": "把时间让给某一组音",
+      "when": "总时长给定，且存在延留、休止或弹性时段",
+      "prefer_keep": [
+        "order",
+        "anchor_times",
+        "phrase_budget"
+      ],
+      "allow_change": [
+        "group_durations",
+        "hold_duration",
+        "inner_rhythm"
+      ],
+      "reject_or_review": "延留已锁或余额低于最短可用时长时退回其他解，不能制造负时间",
+      "evidence": [
+        "P08"
+      ],
+      "test": "与统一伸缩在相同截止时间下比较，分别检查前组时长与接续是否过急。"
+    },
+    {
+      "op": "edit_local",
+      "goal": "保持辨认线索但改变去向",
+      "when": "局部音与新和声、对位或目标落点冲突",
+      "prefer_keep": [
+        "rhythm_skeleton",
+        "identity_anchors"
+      ],
+      "allow_change": [
+        "nonanchor_pitch",
+        "approach",
+        "release"
+      ],
+      "reject_or_review": "候选若来自自动转写，需先排除八度、重叠及声部互换。只当提案，不自动纠错",
+      "evidence": [
+        "P10",
+        "P11",
+        "P12",
+        "B108"
+      ],
+      "test": "同一段只替换候选音，听者对预期去向与身份判断分开打分。"
+    },
+    {
+      "op": "foreshadow",
+      "goal": "暗示后来的主题",
+      "when": "后续完整材料已知，当前只需隐约关联",
+      "prefer_keep": [
+        "distinctive_fragment",
+        "arrival_or_rhythm"
+      ],
+      "allow_change": [
+        "prefix",
+        "orchestration",
+        "mode",
+        "harmonic_context"
+      ],
+      "reject_or_review": "整句泄露或只剩无辨识度的通用片段时重选锚点",
+      "evidence": [
+        "W75",
+        "W77"
+      ],
+      "test": "分别在听到完整主题前后测试关系辨认。"
+    },
+    {
+      "op": "disguise",
+      "goal": "隐藏亲缘",
+      "when": "要求同源而表面性格相反",
+      "prefer_keep": [
+        "transformed_contour",
+        "lineage"
+      ],
+      "allow_change": [
+        "reverse_order",
+        "invert_intervals",
+        "one_pitch",
+        "one_onset",
+        "timbre"
+      ],
+      "reject_or_review": "逐字逆行无法独立成句时允许改写，不将改写称为严格逆行",
+      "evidence": [
+        "B108"
+      ],
+      "test": "盲听初次识别较低，揭示后能从近似干扰项中选出对应主题。"
+    },
+    {
+      "op": "alternate",
+      "goal": "不同母题依次回归",
+      "when": "同一段落需引用两个来源",
+      "prefer_keep": [
+        "independent_lineage",
+        "recognizable_cells"
+      ],
+      "allow_change": [
+        "entry_order",
+        "spacing",
+        "local_transposition"
+      ],
+      "reject_or_review": "只凭相同和声底或共同音色不得判断为两个主题并置",
+      "evidence": [
+        "P04",
+        "P05",
+        "P06",
+        "P07"
+      ],
+      "test": "分别移除一种材料，检查另一种来源仍可辨识。"
+    },
+    {
+      "op": "combine_voices",
+      "goal": "两条材料同场",
+      "when": "要求两个主题或一个固定型与一个旋律同时成立",
+      "prefer_keep": [
+        "voice_identity",
+        "locked_attacks",
+        "individual_phrasing"
+      ],
+      "allow_change": [
+        "entry_delay",
+        "register",
+        "density",
+        "release",
+        "local_pitch"
+      ],
+      "reject_or_review": "独奏不成句、被另一声部持续掩盖、长音越界或删光一个主题的候选降级",
+      "evidence": [
+        "W78"
+      ],
+      "test": "比较合奏、独奏、错位三版。验证声部独立与合奏意图。"
+    },
+    {
+      "op": "hold_out",
+      "goal": "阻止伪关联进入训练",
+      "when": "只有标题、短琶音或频谱与转写不稳",
+      "prefer_keep": [
+        "uncertainty"
+      ],
+      "allow_change": [
+        "alignment",
+        "voice_hypothesis"
+      ],
+      "reject_or_review": "未通过人工核对前不生成监督标签，也不要作为已知反例",
+      "evidence": [
+        "P13",
+        "P14",
+        "P15"
+      ],
+      "test": "换和弦、错开时间、匹配常见音型后仍需额外独立证据。"
+    }
+  ],
+  "worked_example": {
+    "input": "在四拍内让开头更从容，尾部的回答保持原速。",
+    "op": "redistribute_time",
+    "source_groups_beats": [
+      1.5,
+      1.5,
+      1.0
+    ],
+    "candidate_groups_beats": [
+      2,
+      1,
+      1
+    ],
+    "locked_boundaries_beats": [
+      0,
+      3,
+      4
+    ],
+    "residual_beats": 0,
+    "variant": "若中间延留必须至少 1.25 拍，此解不可行。可将第一组限制到 1.75 拍。"
+  }
+}
