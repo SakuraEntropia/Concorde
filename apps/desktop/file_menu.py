@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox
 from arrangement import project, LENGTH
 from session import ROLES
 import projects
+from plugin_panel import confirm_rack
 
 FILTER = [("Concorde 工程", "*.concorde")]
 
@@ -29,6 +30,7 @@ class FileMenu:
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
+            rack=self.rack,
             control=self.control,
             modern=self.modern,
             bpm=self.bpm,
@@ -72,6 +74,10 @@ class FileMenu:
         menu.tk_popup(self.c.winfo_rootx() + 140, self.c.winfo_rooty() + 45)
 
     def ready_for_file(self):
+        if self.panel and self.panel.job:
+            self.status = "请先完成插件载入或关闭插件编辑器"
+            self.draw()
+            return False
         if self.preview or self.busy:
             self.status = "请先采纳、放弃改稿或按 Esc 取消生成"
             self.draw()
@@ -153,11 +159,23 @@ class FileMenu:
                 parent=self.root,
             )
             return
-        self.load_project(target, data)
+        allowed = confirm_rack(self.root, data.get("rack", {}))
+        if allowed is None:
+            return
+        if not allowed:
+            data.pop("rack", None)
+        self.load_project(target if allowed else None, data)
+        if not allowed:
+            self.title = target.stem + " · 乐谱副本"
+            self.saved = None
+            self.draw()
         projects.remember(target)
 
     def load_project(self, path, data):
         self.stop()
+        if self.panel:
+            self.panel.close()
+        self.rack = data.get("rack", {})
         self.doc = data["score"]
         self.path = path
         self.title = path.stem if path else "未命名"

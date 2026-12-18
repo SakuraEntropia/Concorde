@@ -1,9 +1,10 @@
 {
   "name": "concorde",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "engines": { "node": ">=24" },
   "scripts": {
+    "plugins": "node apps/desktop/start.mjs --install-plugins",
     "start": "node apps/desktop/start.mjs",
     "test": "node --test compiler/compiler.test.mjs compiler/test/theory.test.mjs",
     "demo": "node compiler/cli.mjs analyze compiler/examples/modern.json",

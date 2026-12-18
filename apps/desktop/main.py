@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
 import audio
+import plugin_host as host
+from plugin_panel import RackWindow
 from session import ROLES as NAMES, RequestIssue
 from arrangement import demo, LENGTH, LABELS as TRACKS, FORM, scope
 from file_menu import FileMenu
@@ -35,7 +37,7 @@ def pitch(p):
 class Desk(FileMenu):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.4   /   First Light")
+        root.title("Concorde 0.5   /   First Light")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -43,6 +45,14 @@ class Desk(FileMenu):
         root.configure(bg=BG)
         self.c = c = tk.Canvas(root, bg=BG, highlightthickness=0)
         c.pack(fill="both", expand=True)
+        self.logo = tk.PhotoImage(
+            file=str(Path(__file__).with_name("assets") / "concorde.png")
+        )
+        root.iconphoto(True, self.logo)
+        self.rack = {}
+        self.panel = None
+        self.host_pool = ThreadPoolExecutor(1)
+        self.export_job = None
         self.doc = demo()
         self.preview = None
         self.before = False
@@ -106,9 +116,13 @@ class Desk(FileMenu):
             widget.bind("<Return>", lambda e: (e.widget.invoke(), "break")[1])
         self.closed = False
         self.history = ""
-        self.entry = tk.Entry(
+        self.entry = tk.Text(
             root,
-            font=(FONT, -14),
+            font=(FONT, -16),
+            wrap="char",
+            spacing2=6,
+            spacing3=4,
+            undo=True,
             fg=INK,
             bg=UP,
             insertbackground=MINT,
@@ -116,8 +130,12 @@ class Desk(FileMenu):
             highlightthickness=0,
             selectbackground="#425272",
         )
-        self.entry.insert(0, "电影配乐，主旋律配倒影复调")
-        self.entry.bind("<Return>", lambda e: self.send())
+        self.entry.insert("1.0", "写一首电影配乐，像从云层飞向大海")
+        self.entry.bind("<Return>", lambda e: (self.send(), "break")[1])
+        self.entry.bind(
+            "<Shift-Return>",
+            lambda e: (self.entry.insert("insert", chr(10)), "break")[1],
+        )
         c.bind("<Configure>", self.draw)
         c.bind("<ButtonPress-1>", self.click)
         c.bind("<B1-Motion>", self.motion)
@@ -159,15 +177,30 @@ class Desk(FileMenu):
         self.draw()
 
     def close(self):
+        if self.export_job:
+            self.status = "请等待音频导出完成"
+            self.draw()
+            return
         if not self.may_leave():
             return
         self.closed = True
         self.future = None
         self.stop()
+        self.host_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.render_pool.shutdown(wait=True, cancel_futures=True)
         self.tmp.cleanup()
         self.root.destroy()
+
+    def plugins(self, track=None):
+        track = self.role if track is None else track
+        if self.panel:
+            self.panel.track.current(track)
+            self.panel.refresh()
+            self.panel.win.deiconify()
+            self.panel.win.lift()
+        else:
+            self.panel = RackWindow(self, track)
 
     def active(self):
         return self.preview if self.preview and not self.before else self.doc
@@ -232,7 +265,10 @@ class Desk(FileMenu):
         W, H = c.winfo_width(), c.winfo_height()
         if W < 800:
             return
-        self.split = S = W - 295
+        self.sidebar = P = min(460, max(305, min(W - 710, round(W * 0.32))))
+        self.split = S = W - P
+        self.slider_width = P - 48
+        half = (P - 44) / 2
         self.left = L = 145
         self.w = w = (S - L) / LENGTH
         self.height = H
@@ -241,18 +277,17 @@ class Desk(FileMenu):
         color = COLORS[self.role]
         self.rect(0, 0, W, 55, PANEL)
         self.rect(0, 54, W, 1, EDGE)
-        for j, h in enumerate([7, 15, 24, 16, 9, 17, 6]):
-            self.rect(17 + j * 4, 27 - h / 2, 2, h, MINT)
+        c.create_image(29, 27, image=self.logo)
         self.txt(55, 26, "Concorde", INK, 17, True)
         mark = " ●" if self.dirty else ""
-        self.root.title(f"Concorde 0.4   /   {self.title}{mark}")
+        self.root.title(f"Concorde 0.5   /   {self.title}{mark}")
         self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
         self.button(
             216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
         )
         x = S - 404
         tx = 282
-        if x >= 520:
+        if x >= 495:
             self.button(273, 12, 52, 30, "新建", self.new_file)
             self.button(330, 12, 52, 30, "打开", self.open_file)
             tx = 396
@@ -270,7 +305,7 @@ class Desk(FileMenu):
             12,
             55,
             30,
-            "LOOP",
+            "循环" if not self.control else "LOOP",
             self.toggle_loop,
             UP,
             MINT if self.loop else MUTED,
@@ -297,7 +332,8 @@ class Desk(FileMenu):
         self.button(W - 149, 13, 62, 28, "MIDI ↓", lambda: self.export("mid"))
         self.button(W - 81, 13, 62, 28, "WAV ↓", lambda: self.export("wav"))
         self.rect(0, 55, S, 28, PANEL)
-        self.txt(13, 69, "TRACKS    06", MUTED, 11, True)
+        self.txt(10, 69, "音轨" if not self.control else "TRACKS", MUTED, 11, True)
+        self.button(68, 58, 72, 21, "插件  +", self.plugins, UP, MINT, 11)
         for i in range(4):
             x = L + i * 16 * w
             self.txt(x + 6, 68, f"{i * 4 + 1:02}    {FORM[i]}", INK, 11, True)
@@ -310,7 +346,24 @@ class Desk(FileMenu):
             self.rect(0, y, L, h, UP if j == self.role else PANEL)
             self.rect(0, y, 3, h, col if j == self.role else PANEL)
             self.txt(12, y + h / 2, f"{j + 1:02}", col, 10, True, mono=True)
-            self.txt(38, y + h / 2, TRACKS[j], INK, 12, True)
+            label = (
+                TRACKS[j]
+                if self.control
+                else ("主旋律", "回应", "和弦", "低音", "拨弦", "鼓点")[j]
+            )
+            self.txt(32, y + h / 2, label, INK, 12, True)
+            loaded = self.rack.get(r, {})
+            self.button(
+                78,
+                y + h / 2 - 9,
+                25,
+                18,
+                "♫" if loaded else "+",
+                lambda j=j: self.plugins(j),
+                DARK[j] if loaded else EDGE,
+                col if loaded else MUTED,
+                12,
+            )
             self.button(
                 108,
                 y + h / 2 - 9,
@@ -350,32 +403,43 @@ class Desk(FileMenu):
         self.draw_roll(active, role, color, W, H)
         a, b = self.span
         top, bot = self.top, self.bottom
-        self.rect(S, 55, 295, H - 79, PANEL)
+        self.rect(S, 55, P, H - 79, PANEL)
         self.rect(S, 55, 1, H - 79, EDGE)
         self.txt(S + 18, 79, "✦", MINT, 19)
-        self.txt(S + 43, 78, "Composer", INK, 14, True)
-        self.button(
-            W - 108,
-            65,
-            90,
-            26,
-            "现代音乐" if self.modern else "基础四项",
-            self.style,
-            UP,
-            MINT,
-            11,
+        self.txt(
+            S + 43, 78, "一起写歌" if not self.control else "Composer", INK, 15, True
         )
-        self.rect(S, 101, 295, 1, EDGE)
+        if self.control:
+            self.button(
+                W - 108,
+                65,
+                90,
+                26,
+                "现代音乐" if self.modern else "基础四项",
+                self.style,
+                UP,
+                MINT,
+                11,
+            )
+        self.rect(S, 101, P, 1, EDGE)
         self.txt(S + 18, 122, "普通", MUTED if self.control else MINT, 12, True)
         self.txt(
             W - 18, 122, "专业", MINT if self.control == 100 else MUTED, 12, True, "e"
         )
-        self.txt(S + 148, 122, f"人工掌控  {self.control}%", INK, 12, True, "center")
+        self.txt(
+            S + P / 2,
+            122,
+            f"我来决定  {self.control}%" if self.control else "自动写完整首",
+            INK,
+            12,
+            True,
+            "center",
+        )
         sx = S + 24
-        self.rect(sx, 148, 246, 4, EDGE, r=2)
-        self.rect(sx, 148, self.control * 2.46, 4, MINT)
+        self.rect(sx, 148, self.slider_width, 4, EDGE, r=2)
+        self.rect(sx, 148, self.control * self.slider_width / 100, 4, MINT)
         for tick in range(6):
-            x = sx + tick * 49.2
+            x = sx + tick * self.slider_width / 5
             radius = 8 if self.control == tick * 20 else 3
             c.create_oval(
                 x - radius,
@@ -387,7 +451,7 @@ class Desk(FileMenu):
             )
         if self.preview:
             self.txt(S + 18, 185, "逐轨采纳  ·  点击切换原版 / 改稿", INK, 13, True)
-            self.txt(S + 18, 208, self.message, MUTED, 11, anchor="nw", width=254)
+            self.txt(S + 18, 208, self.message, MUTED, 11, anchor="nw", width=P - 36)
             for j, r in enumerate(NAMES):
                 y = 245 + j * 31
                 changed = self.proposal[r] != self.doc[r]
@@ -400,7 +464,7 @@ class Desk(FileMenu):
                 self.button(
                     S + 18,
                     y,
-                    132,
+                    half,
                     26,
                     label,
                     lambda j=j: self.select_track(j),
@@ -409,9 +473,9 @@ class Desk(FileMenu):
                 )
                 if changed:
                     self.button(
-                        S + 158,
+                        S + 26 + half,
                         y,
-                        118,
+                        half,
                         26,
                         "✓  采用改稿" if chosen else "保留原版",
                         lambda r=r: self.toggle_part(r),
@@ -420,7 +484,15 @@ class Desk(FileMenu):
                         11,
                     )
                 else:
-                    self.txt(S + 217, y + 13, "未改动", MUTED, 11, False, "center")
+                    self.txt(
+                        S + 26 + half * 1.5,
+                        y + 13,
+                        "未改动",
+                        MUTED,
+                        11,
+                        False,
+                        "center",
+                    )
             self.txt(
                 S + 18,
                 H - 204,
@@ -433,17 +505,17 @@ class Desk(FileMenu):
             ):
                 on = self.before == original
                 self.button(
-                    S + 18 + 132 * j,
+                    S + 18 + (half + 8) * j,
                     H - 181,
-                    126,
+                    half,
                     32,
                     title,
                     lambda original=original: self.compare(original),
                     DARK[1] if on else UP,
                     MINT if on else INK,
                 )
-            self.drop.place(x=S + 18, y=H - 128, width=119, height=38)
-            self.keep.place(x=S + 146, y=H - 128, width=131, height=38)
+            self.drop.place(x=S + 18, y=H - 128, width=half, height=38)
+            self.keep.place(x=S + 26 + half, y=H - 128, width=half, height=38)
             self.drop.lift()
             self.keep.lift()
             self.txt(
@@ -452,111 +524,131 @@ class Desk(FileMenu):
         else:
             self.keep.place_forget()
             self.drop.place_forget()
-            names = scope(self.control, role)
-            self.txt(
-                S + 18,
-                185,
-                "一次生成完整编曲"
-                if not self.control
-                else f"授权 {len(names)} 轨  ·  试听后采纳",
-                INK,
-                15,
-                True,
-            )
-            self.txt(
-                S + 18,
-                210,
-                "、".join(TRACKS[i] for i, r in enumerate(NAMES) if r in names),
-                MINT,
-                11,
-            )
-            self.txt(
-                S + 18,
-                235,
-                "全曲  ·  16 小节  /  6 轨  ·  可撤销"
-                if not self.control
-                else f"{TRACKS[self.role]}  /  第 {a + 1}–{b} 拍  ·  框选标尺调整",
-                MUTED,
-                12,
-            )
-            self.txt(
-                S + 18,
-                270,
-                "快捷编配" if self.control < 100 else "快捷改写",
-                MUTED,
-                11,
-                True,
-            )
-            presets = [
-                "电影编曲，加入倒影复调",
-                "抒情钢琴编配",
-                "电子舞曲编配",
-                "轻快流行编配",
-            ]
-            if self.control == 100:
-                presets = (
-                    ["晚一拍模仿", "把低声部改为倒影", "最高点只碰一次小二度"]
-                    if self.role == 1
-                    else ["生成电影编配", "生成电子编配", "上移 2 半音"]
-                ) + ["将当前声部逆行"]
-            for i, title in enumerate(presets):
-                self.button(
+            if not self.control:
+                self.txt(S + 18, 196, "你想听什么样的音乐？", INK, 19, True)
+                self.txt(S + 18, 224, "说说心情、场景，或你喜欢的风格。", MUTED, 13)
+                ideas = [
+                    ("电影感", "写一首电影配乐，像在云海上飞行"),
+                    ("温柔钢琴", "用温柔的钢琴写一首抒情曲"),
+                    ("轻快流行", "轻快的流行歌，适合夏天出发"),
+                    ("电子舞曲", "写一首电子舞曲，鼓点有力量"),
+                ]
+                for i, (label, prompt) in enumerate(ideas):
+                    self.button(
+                        S + 18 + (i % 2) * (half + 8),
+                        250 + (i // 2) * 43,
+                        half,
+                        35,
+                        label,
+                        lambda t=prompt: self.prompt(t),
+                        UP,
+                        INK,
+                        13,
+                    )
+                by = 345
+            else:
+                names = scope(self.control, role)
+                self.txt(
+                    S + 18, 185, f"可修改 {len(names)} 轨  ·  试听后采纳", INK, 15, True
+                )
+                self.txt(
                     S + 18,
-                    286 + i * 35,
-                    259,
-                    29,
-                    "↗   " + title,
-                    lambda t=title: self.send(t),
-                    "#25282e",
-                    INK,
+                    210,
+                    "、".join(TRACKS[i] for i, r in enumerate(NAMES) if r in names),
+                    MINT,
+                    11,
+                )
+                self.txt(
+                    S + 18,
+                    235,
+                    f"{TRACKS[self.role]}  /  第 {a + 1}–{b} 拍  ·  框选标尺调整",
+                    MUTED,
                     12,
                 )
-            self.txt(
-                S + 18,
-                437,
-                self.message,
-                RED if self.status == "原稿已保留" else MINT,
-                12,
-                anchor="nw",
-                width=254,
-            )
+                presets = [
+                    "电影编曲，加入倒影复调",
+                    "抒情钢琴编配",
+                    "电子舞曲编配",
+                    "轻快流行编配",
+                ]
+                if self.control == 100:
+                    presets = (
+                        ["晚一拍模仿", "把低声部改为倒影", "最高点只碰一次小二度"]
+                        if self.role == 1
+                        else ["生成电影编配", "生成电子编配", "上移 2 半音"]
+                    ) + ["将当前声部逆行"]
+                for i, title in enumerate(presets):
+                    self.button(
+                        S + 18,
+                        253 + i * 30,
+                        P - 36,
+                        26,
+                        title,
+                        lambda t=title: self.prompt(t),
+                        UP,
+                        INK,
+                        12,
+                    )
+                by = 381
+            if self.message:
+                self.txt(
+                    S + 18,
+                    by,
+                    self.message,
+                    RED if self.status == "原稿已保留" else MINT,
+                    13,
+                    anchor="nw",
+                    width=P - 36,
+                )
+            if self.history and H > 748:
+                self.txt(
+                    S + 18,
+                    by + 49,
+                    "你  ·  " + self.history.replace(chr(10), " ")[:38],
+                    MUTED,
+                    12,
+                    anchor="nw",
+                    width=P - 36,
+                )
         if self.preview:
             self.entry.place_forget()
         elif self.busy:
             self.entry.place_forget()
-            self.button(S + 18, H - 103, 259, 35, "取消改写   Esc", self.cancel)
+            self.button(S + 18, H - 103, P - 36, 35, "取消生成   Esc", self.cancel)
         else:
-            x, y, boxw = (
-                (L + 25, top + 33, min(470, S - L - 50))
-                if self.inline
-                else (S + 14, H - 137, 267)
-            )
-            self.rect(x, y, boxw, 94, UP, MINT if self.inline else "#484e57", 9)
-            self.entry.place(x=x + 11, y=y + 10, width=boxw - 22, height=30)
-            self.txt(
-                x + 13,
-                y + 67,
-                MOD + "K   行内输入",
-                MUTED,
-                11,
-            )
+            x, y, boxw, boxh = S + 14, by + 52, P - 28, H - 40 - (by + 52)
+            if self.history and H > 748:
+                y += 53
+                boxh -= 53
+            if self.inline:
+                x, y, boxw, boxh = (
+                    L + 25,
+                    top + 20,
+                    min(500, S - L - 50),
+                    min(176, H - top - 64),
+                )
+            self.rect(x, y, boxw, boxh, UP, MINT if self.inline else "#484e57", 10)
+            self.entry.place(x=x + 13, y=y + 14, width=boxw - 26, height=boxh - 76)
+            self.txt(x + 13, y + boxh - 30, "Shift + Enter 换行", MUTED, 11)
             self.button(
-                x + boxw - 91,
-                y + 52,
-                78,
-                29,
-                "生成整曲" if not self.control else "生成改稿",
+                x + boxw - 109,
+                y + boxh - 48,
+                96,
+                35,
+                "生成整首  ↑" if not self.control else "生成改稿  ↑",
                 self.send,
                 MINT,
                 BG,
-                12,
+                13,
             )
         self.rect(0, H - 24, W, 24, "#202328")
         self.txt(12, H - 12, "●   " + self.status, MINT, 11)
         self.txt(
             W - 14,
             H - 12,
-            "C MAJOR     /     16 BARS     /     LOCAL ENGINE",
+            "空格 播放 / 暂停"
+            if not self.control
+            else "C MAJOR     /     16 BARS     /     LOCAL ENGINE",
             MUTED,
             10,
             anchor="e",
@@ -641,7 +733,9 @@ class Desk(FileMenu):
         self.rect(L + v.left * self.w, 79, v.beats * self.w, 3, color)
         self.rect(0, bar, S, 43, PANEL)
         self.rect(S / 2 - 25, bar + 1, 50, 3, "#565c68", r=1)
-        self.txt(12, bar + 23, "Piano Roll", INK, 13, True)
+        self.txt(
+            12, bar + 23, "音符" if not self.control else "Piano Roll", INK, 13, True
+        )
         self.button(94, bar + 10, 42, 26, "适配", self.fit)
         for i, (axis, text) in enumerate(
             [("time", f"时间 {v.beats} 拍"), ("pitch", f"音高 {v.rows} 键")]
@@ -703,7 +797,9 @@ class Desk(FileMenu):
                     self.rect(x + j * w / 4, top, 1, bot - top, "#24262c")
         self.rect(0, bot, S, 66, PANEL)
         self.rect(0, bot, S, 1, EDGE)
-        self.txt(12, bot + 15, "VELOCITY", MUTED, 10, True)
+        self.txt(
+            12, bot + 15, "力度" if not self.control else "VELOCITY", MUTED, 10, True
+        )
         self.button(8, bot + 29, 29, 24, "↓", lambda: self.pan(dy=-2))
         self.button(105, bot + 29, 29, 24, "↑", lambda: self.pan(dy=2))
         self.txt(
@@ -775,7 +871,10 @@ class Desk(FileMenu):
 
     def hover(self, e):
         cursor = "hand2" if self.hit(e) else ""
-        if self.split + 14 <= e.x <= self.split + 280 and 137 <= e.y <= 163:
+        if (
+            self.split + 14 <= e.x <= self.split + self.sidebar - 14
+            and 137 <= e.y <= 163
+        ):
             cursor = "hand2"
         if e.x < self.split and self.divider - 2 <= e.y < self.divider + 5:
             cursor = "sb_v_double_arrow"
@@ -792,7 +891,10 @@ class Desk(FileMenu):
             self.inline = False
             self.draw()
             return
-        if self.split + 14 <= e.x <= self.split + 280 and 137 <= e.y <= 163:
+        if (
+            self.split + 14 <= e.x <= self.split + self.sidebar - 14
+            and 137 <= e.y <= 163
+        ):
             if self.preview or self.busy:
                 self.status = "请先采纳、放弃或取消改稿"
                 self.draw()
@@ -900,7 +1002,7 @@ class Desk(FileMenu):
             self.inline = True
             self.draw()
             self.entry.focus_set()
-            self.entry.selection_range(0, "end")
+            self.entry.tag_add("sel", "1.0", "end-1c")
 
     def style(self):
         if not self.preview and not self.busy:
@@ -977,12 +1079,12 @@ class Desk(FileMenu):
             self.draw()
 
     def slide(self, x):
-        level = 20 * clamp(round((x - self.split - 24) / 49.2), 0, 5)
+        level = 20 * clamp(round((x - self.split - 24) * 5 / self.slider_width), 0, 5)
         if self.control == level:
             return
         self.control = level
         self.status = (
-            "整曲生成 · 直接应用" if not level else "改稿需确认 · 可逐轨保留原版"
+            "自动写完整首，可撤销" if not level else "改稿需确认 · 可逐轨保留原版"
         )
         self.message = ""
         self.draw()
@@ -1011,14 +1113,21 @@ class Desk(FileMenu):
         self.status = "已更新 B 版"
         self.draw()
 
+    def prompt(self, text):
+        if self.preview or self.busy:
+            return
+        self.entry.delete("1.0", "end")
+        self.entry.insert("1.0", text)
+        self.send(text)
+
     def send(self, text=None):
         if self.preview or self.busy:
             return
-        self.history = text or self.entry.get()
+        self.history = text or self.entry.get("1.0", "end-1c").strip()
         self.inline = False
         self.c.focus_set()
         self.busy = True
-        self.status = "正在生成六轨编曲…" if not self.control else "正在改写…"
+        self.status = "正在写歌…" if not self.control else "正在改写…"
         self.message = ""
         self.draw()
         original = self.doc
@@ -1101,7 +1210,7 @@ class Desk(FileMenu):
         self.message = (
             "已采纳所选轨道，可撤销。"
             if self.control
-            else self.message + " · 已应用，可撤销"
+            else "写好了，按空格听听。随时可以撤销。"
         )
         self.head = self.span[0]
         self.commit(candidate, self.message)
@@ -1182,7 +1291,13 @@ class Desk(FileMenu):
         self.draw()
         path = Path(self.tmp.name) / "preview.wav"
         f = self.render_pool.submit(
-            audio.render, path, self.active(), self.bpm, self.mute.copy(), start
+            host.render,
+            path,
+            self.active(),
+            self.bpm,
+            self.mute.copy(),
+            start,
+            self.rack,
         )
         self.render_job = f
 
@@ -1196,9 +1311,13 @@ class Desk(FileMenu):
             try:
                 f.result()
                 self.player.start(path, False)
-            except Exception:
+            except Exception as exc:
                 self.running = False
-                self.status = "无法播放，请检查音频设备。"
+                self.status = (
+                    str(exc)[:68]
+                    if isinstance(exc, host.PluginError)
+                    else "无法播放，请检查音频设备。"
+                )
                 self.draw()
                 return
             self.status = "播放中"
@@ -1225,6 +1344,10 @@ class Desk(FileMenu):
         ready()
 
     def export(self, kind):
+        if self.export_job:
+            self.status = "正在导出，请稍候"
+            self.draw()
+            return
         dest = filedialog.asksaveasfilename(
             defaultextension="." + kind,
             initialfile=self.title + "." + kind,
@@ -1236,7 +1359,33 @@ class Desk(FileMenu):
             if kind == "mid":
                 audio.midi(Path(dest), self.active(), self.bpm)
             else:
-                audio.render(Path(dest), self.active(), self.bpm, self.mute)
+                self.export_job = self.render_pool.submit(
+                    host.render,
+                    Path(dest),
+                    self.active(),
+                    self.bpm,
+                    self.mute.copy(),
+                    0,
+                    self.rack,
+                )
+                self.status = "正在导出 WAV…"
+
+                def finish():
+                    if not self.export_job.done():
+                        self.root.after(80, finish)
+                        return
+                    err = self.export_job.exception()
+                    self.export_job = None
+                    self.status = (
+                        ("导出失败 · " + str(err)[:65])
+                        if err
+                        else "已导出 " + Path(dest).name
+                    )
+                    self.draw()
+
+                self.draw()
+                finish()
+                return
             self.status = "已导出 " + Path(dest).name
         except Exception:
             self.status = "导出失败，请检查保存位置。"

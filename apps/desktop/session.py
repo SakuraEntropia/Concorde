@@ -35,7 +35,7 @@ def compile_score(data, mode="pair"):
         input=json.dumps(data, ensure_ascii=False),
         capture_output=True,
         encoding="utf-8",
-        timeout=10,
+        timeout=40,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if result.returncode:

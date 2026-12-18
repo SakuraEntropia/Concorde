@@ -138,8 +138,9 @@ def compose(
     doc, request, role, span, modern, professional, provider=None, *, control=None
 ):
     """One user action in normal mode. Never expose a diagnostic as a message."""
-    if not request.strip() or len(request) > 128:
-        raise RequestIssue("请输入 1 到 128 字的改写要求。")
+    limit = 512 if control == 0 else 128
+    if not request.strip() or len(request) > limit:
+        raise RequestIssue(f"请写下你的想法，最多 {limit} 字。")
     if provider is None and os.getenv("CONCORDE_OLLAMA_MODEL", "").strip():
         provider = local_model
     if control is not None:

@@ -1,4 +1,4 @@
-"""Versioned local project files. Only data is read. No code or file references."""
+"""Versioned local project files. Parsing data never executes native plugins."""
 
 import json
 import os
@@ -8,9 +8,10 @@ import tempfile
 
 from arrangement import LENGTH, CHORDS
 from session import ROLES
+from plugin_host import validate_rack
 
 SCHEMA = "concorde.project/1"
-LIMIT = 2_000_000
+LIMIT = 48_000_000
 
 
 def require(value):
@@ -24,6 +25,7 @@ def integer(x, low, high):
 
 def validate(data):
     require(isinstance(data, dict) and data.get("schema") == SCHEMA)
+    validate_rack(data.get("rack", {}))
     require(integer(data.get("bpm"), 50, 190) and integer(data.get("control"), 0, 100))
     require(data["control"] % 20 == 0)
     require(type(data.get("modern")) is bool and type(data.get("loop")) is bool)

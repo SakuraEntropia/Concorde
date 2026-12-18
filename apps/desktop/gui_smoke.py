@@ -19,7 +19,7 @@ def smoke():
     root.update()
 
     def wait():
-        stop = time.monotonic() + 15
+        stop = time.monotonic() + 60
         while m.busy and time.monotonic() < stop:
             root.update()
             time.sleep(0.02)
@@ -44,10 +44,14 @@ def smoke():
 
     def slide(level):
         m.c.event_generate(
-            "<ButtonPress-1>", x=int(m.split + 24 + 2.46 * m.control), y=150
+            "<ButtonPress-1>",
+            x=int(m.split + 24 + m.slider_width * m.control / 100),
+            y=150,
         )
         for ev in ("<B1-Motion>", "<ButtonRelease-1>"):
-            m.c.event_generate(ev, x=round(m.split + 24 + 2.46 * level), y=150)
+            m.c.event_generate(
+                ev, x=round(m.split + 24 + m.slider_width * level / 100), y=150
+            )
         root.update()
         assert m.control == level
 
@@ -56,6 +60,13 @@ def smoke():
             root.geometry(f"{width}x{height}")
             root.update()
             slide(0)
+            assert m.entry.winfo_height() > 100
+            click(96, 68)
+            assert m.panel and m.panel.track.current() == m.role
+            m.panel.close()
+            click(89, 96)
+            assert m.panel and m.panel.track.current() == 0
+            m.panel.close()
             initial = deepcopy(m.doc)
             count = len(m.past)
             click(m.split + 115, 300)
@@ -77,14 +88,14 @@ def smoke():
             assert m.doc == initial
             click(48, 83 + m.lane_height + 12)
             slide(40)
-            click(m.split + 115, 370)
+            click(m.split + 115, 322)
             wait()
             assert (
                 m.preview
                 and m.preview["upper"] == initial["upper"]
                 and m.preview["keys"] == initial["keys"]
             )
-            click(m.split + 212, 245 + 31 * 5 + 13)
+            click(m.split + m.sidebar - 68, 245 + 31 * 5 + 13)
             assert (
                 m.preview["drums"] == initial["drums"]
                 and m.preview["bass"] != initial["bass"]
@@ -97,18 +108,36 @@ def smoke():
             click(48, 83 + m.lane_height + 12)
             slide(100)
             for accept in [False, True]:
-                click(m.split + 115, 335)
+                click(m.split + 115, 294)
                 wait()
-                assert m.preview and m.doc == initial
-                with patch.object(m.player, "start"):
+                assert m.preview and m.doc == initial, (
+                    m.status,
+                    m.message,
+                    m.role,
+                    m.control,
+                    failures,
+                )
+                # Pump preparation callbacks but do not run a repeating playback
+                # timer inside Tk.update(), which drains all ready events.
+                schedule = root.after
+
+                def pump(delay, callback, *args):
+                    if callback.__name__ != "step":
+                        return schedule(delay, callback, *args)
+
+                with (
+                    patch.object(m.player, "start") as started,
+                    patch.object(root, "after", pump),
+                ):
                     click(m.split + 66, m.height - 166)
                     assert m.before
                     if accept:
-                        until = time.monotonic() + 8
+                        until = time.monotonic() + 120
                         while m.render_job and time.monotonic() < until:
                             root.update()
                             time.sleep(0.02)
-                        assert m.status == "播放中"
+                        assert m.status == "播放中", (m.status, failures)
+                        started.assert_called_once()
 
                     widget_click(m.keep if accept else m.drop)
                 assert m.preview is None and not m.before and not m.running, (
@@ -207,9 +236,9 @@ def smoke():
             with patch("file_menu.messagebox.askyesnocancel", return_value=False):
                 m.new_file()
                 assert m.path is None and not any(m.doc[r] for r in ROLES)
-            m.entry.delete(0, "end")
-            m.entry.insert(0, "抒情钢琴编配")
-            click(m.split + 225, m.height - 70)
+            m.entry.delete("1.0", "end")
+            m.entry.insert("1.0", "抒情钢琴编配")
+            click(m.split + m.sidebar - 60, m.height - 70)
             wait()
             assert all(m.doc[r] for r in ROLES) and not m.preview and m.dirty
             m.undo()
