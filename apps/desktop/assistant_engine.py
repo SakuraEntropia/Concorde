@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 from arrangement import arrange
+from phrase_plan import inspect as phrase_checks
+from song_form import AUTO
 from dataclasses import dataclass
 import http.client
 import json
@@ -85,6 +87,13 @@ def model_edit(doc, request, role, span, modern, professional, provider):
         "context": context["theory"],
         "compiler": source["llm"],
     }
+    if "orchestration" in context["theory"]:
+        packet["compiler"]["arrangement"] = {
+            "phrases": context["theory"]["phraseRelations"],
+            "texture": context["theory"]["orchestration"],
+            "partWriting": context["theory"]["partWriting"],
+            "preserve": ["entries", "rests", "theme_recall", "cadences"],
+        }
     best = None
     for _ in range(2 if professional else 1):
         try:
@@ -135,7 +144,16 @@ def model_edit(doc, request, role, span, modern, professional, provider):
 
 
 def compose(
-    doc, request, role, span, modern, professional, provider=None, *, control=None
+    doc,
+    request,
+    role,
+    span,
+    modern,
+    professional,
+    provider=None,
+    *,
+    control=None,
+    genre=AUTO,
 ):
     """One user action in normal mode. Never expose a diagnostic as a message."""
     limit = 512 if control == 0 else 128
@@ -171,19 +189,34 @@ def compose(
             or any(k in request for k in ("编配", "编曲", "生成"))
             or (not exact and (control < 100 or "重写" in request))
         ):
-            draft = Edit(*arrange(doc, request, role, span, modern, control))
+            draft = Edit(*arrange(doc, request, role, span, modern, control, genre))
             if provider and control == 0:
                 # A model may refine only the developed melody. The entire
                 # validated arrangement remains available if it cannot do so.
                 try:
                     developed = model_edit(
-                        draft.score, request, "upper", (8, 60), modern, False, provider
+                        draft.score,
+                        request,
+                        "upper",
+                        (8, draft.score["lengthQN"] - 4),
+                        modern,
+                        False,
+                        provider,
                     )
                 except RequestIssue:
                     draft.summary += " · 使用本地编配"
                 else:
-                    draft.score = developed.score
-                    draft.summary += " · 已润色旋律"
+                    before, after = (
+                        phrase_checks(draft.score),
+                        phrase_checks(developed.score),
+                    )
+                    if not any(
+                        a[k] is True and b[k] is False
+                        for a, b in zip(before, after)
+                        for k in ("cadenceMet", "headRetained")
+                    ):
+                        draft.score = developed.score
+                        draft.summary += " · 已润色旋律"
             return draft
     try:
         score, target, summary, _ = make_proposal(doc, request, role, span, modern)

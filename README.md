@@ -12,7 +12,9 @@ The [Windows and macOS desktop prototype](apps/desktop/README.md) arranges a mot
 
 需要 Node.js 24 和带 Tk 的 Python 3.10+。在仓库根目录运行 **npm start**，也可使用 Windows 的 Concorde.bat 或 macOS 的 Concorde.command。无需下载训练集。
 
-把滑块拉到普通端，在右侧输入「写一首电影配乐，像在云海上飞行」，一次生成 16 小节的主旋律、对位、和声、贝斯、拨弦和鼓组。向右每格减少一条允许改写的轨道，最右只改当前轨道的选区。预览中可以逐轨选择 A 原版或 B 改稿。顶栏「文件」可以保存和重开 .concorde 工程，另可导出多轨 MIDI 和混音 WAV。详见[桌面操作说明](apps/desktop/README.md)。
+把滑块拉到普通端，在右侧输入「写一首电影配乐，像在云海上飞行」，一次生成主旋律、对位、和声、贝斯、拨弦和鼓组。向右每格减少一条允许改写的轨道，最右只改当前轨道的选区。预览中可以逐轨选择 A 原版或 B 改稿。顶栏「文件」可以保存和重开 .concorde 工程，另可导出多轨 MIDI 和混音 WAV。详见[桌面操作说明](apps/desktop/README.md)。
+
+在类型菜单中选「自动识别」或「不限定类型」，也可以直接选古典、现代、配乐、摇滚等类型。输入「雾港3小节 → 追逐5小节 → 黎明2小节」可以指定段落。点「看结构」试听每一句的来处、收尾和乐器进出。详见[曲式与配器](apps/desktop/README.md#曲式和段落)。
 
 要接入本机乐器或效果器，先运行 **npm run plugins**，再运行 **npm start**。点轨道旁的「+」选择 VST3 或 macOS Audio Unit。插件编辑器关闭后会应用音色，可试听和导出立体声 WAV。详见[插件安装与操作](apps/desktop/README.md#加载本机乐器与效果器)。
 

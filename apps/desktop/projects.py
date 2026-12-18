@@ -6,7 +6,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from arrangement import LENGTH, CHORDS
+from arrangement import CHORDS
+from song_form import legacy, GENRES
 from session import ROLES
 from plugin_host import validate_rack
 
@@ -36,14 +37,39 @@ def validate(data):
         and all(type(x) is bool for x in mute)
     )
     doc = data.get("score")
+    require(isinstance(doc, dict))
+    length = doc.get("lengthQN")
+    require(integer(length, 16, 256) and length % 4 == 0)
+    if "sections" not in doc and "genre" not in doc:
+        doc.update(legacy(length))
+    require(set(doc) == {*ROLES, "harmony", "locks", "lengthQN", "genre", "sections"})
     require(
-        isinstance(doc, dict) and set(doc) == {*ROLES, "harmony", "locks", "lengthQN"}
+        doc["genre"] in GENRES
+        and isinstance(doc["sections"], list)
+        and 1 <= len(doc["sections"]) <= 12
     )
-    require(integer(doc["lengthQN"], LENGTH, LENGTH))
+    at = 0
+    for part in doc["sections"]:
+        require(
+            isinstance(part, dict)
+            and set(part) == {"name", "role", "theme", "startQN", "endQN", "energy"}
+        )
+        require(
+            all(
+                isinstance(part[f], str)
+                and 1 <= len(part[f]) <= 32
+                and part[f].isprintable()
+                for f in ("name", "theme", "role")
+            )
+        )
+        require(integer(part["energy"], 0, 100) and integer(part["startQN"], at, at))
+        require(integer(part["endQN"], at + 4, length) and part["endQN"] % 4 == 0)
+        at = part["endQN"]
+    require(at == length)
     chords = doc["harmony"]
     require(
         isinstance(chords, list)
-        and len(chords) == LENGTH // 4
+        and len(chords) == length // 4
         and all(isinstance(x, str) and x in CHORDS for x in chords)
     )
     notes = {}
@@ -59,14 +85,14 @@ def validate(data):
             )
             require(
                 all(
-                    type(x) in (float, int) and 0 <= x <= LENGTH and x * 4 == int(x * 4)
+                    type(x) in (float, int) and 0 <= x <= length and x * 4 == int(x * 4)
                     for x in (t, d)
                 )
             )
             require(
                 prior <= t
                 and 0 < d <= 4
-                and t + d <= LENGTH
+                and t + d <= length
                 and integer(p, 36, 84)
                 and integer(v, 1, 127)
                 and integer(tie, 0, 0)

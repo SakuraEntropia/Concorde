@@ -34,15 +34,37 @@ def snapshot(doc):
 
 
 class ArrangerTests(unittest.TestCase):
-    def test_one_shot_from_empty_ignores_selection_and_has_four_phrases(self):
+    def test_one_shot_is_complete_with_staggered_entries(self):
         densities = set()
         for text in STYLES:
             result = make(project(), text, span=(8, 10))
             projects.validate(snapshot(result))
             for r in ROLES:
-                self.assertEqual({int(n[1] // 16) for n in result[r]}, set(range(4)))
-            self.assertEqual(result["upper"][-1][1:4], [62, 2, 72])
-            self.assertGreaterEqual(sum(n[1] == 0 for n in result["keys"]), 3)
+                self.assertTrue(result[r])
+            self.assertGreaterEqual(len({result[r][0][1] for r in ROLES}), 3)
+            self.assertTrue(
+                any(
+                    not any(n[1] < bar + 4 and n[1] + n[2] > bar for n in result[r])
+                    for r in ROLES
+                    for bar in range(0, 64, 4)
+                )
+            )
+            if text == "流行":
+                hooks = [s for s in result["sections"] if s["role"] == "hook"]
+                self.assertEqual(len(hooks), 2)
+
+                def melody(sec):
+                    a, b = sec["startQN"], sec["endQN"]
+                    return [
+                        (n[1] - a, n[2], n[3]) for n in result["upper"] if a <= n[1] < b
+                    ]
+
+                self.assertEqual(melody(hooks[0]), melody(hooks[1]))
+            else:
+                self.assertEqual(result["upper"][-1][1:4], [62, 2, 72])
+            self.assertGreaterEqual(
+                sum(n[1] == result["keys"][0][1] for n in result["keys"]), 3
+            )
             densities.add(
                 (len(result["bass"]), len(result["pluck"]), len(result["drums"]))
             )
@@ -96,20 +118,22 @@ class ArrangerTests(unittest.TestCase):
         )
         with self.assertRaises(RequestIssue):
             make(src, "倒影", 100, "keys")
-        self.assertEqual(make(src, "最高点", 100)["lower"][39][3], 80)
+        self.assertEqual(
+            next(n[3] for n in make(src, "最高点", 100)["lower"] if n[1] == 40), 80
+        )
 
     def test_model_refines_full_draft_once_or_falls_back(self):
         packets = []
 
         def provider(packet):
             packets.append(packet)
-            return {"pitches": {"upper-32-0": 73}}
+            return {"pitches": {"upper-48-0": 73}}
 
         d = make(project(), "抒情", provider=provider)
         self.assertEqual(len(packets), 1)
         self.assertEqual(set(packets[0]["score"]), set(ROLES))
         self.assertIn("compiler", packets[0])
-        self.assertEqual(d["upper"][8][3], 73)
+        self.assertEqual(next(n[3] for n in d["upper"] if n[0] == "upper-48-0"), 73)
         fallback = make(
             project(), "抒情", provider=lambda p: {"pitches": {"upper-0-0": 38}}
         )

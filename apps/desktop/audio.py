@@ -91,13 +91,14 @@ def midi(path, doc, bpm):
     roles = [r for r in ROLES if r in doc]
     total = doc["lengthQN"] * 480
     buf = chunk(b"MThd", struct.pack(">HHH", 1, 1 + len(roles), 480))
-    buf += chunk(
-        b"MTrk",
-        b"\0\xff\x51\x03"
-        + round(60_000_000 / bpm).to_bytes(3, "big")
-        + vlq(total)
-        + b"\xff\x2f\0",
-    )
+    tempo = bytearray([0, 255, 81, 3]) + round(60_000_000 / bpm).to_bytes(3, "big")
+    last = 0
+    for part in doc.get("sections", []):
+        tick = part["startQN"] * 480
+        name = part["name"].encode("utf8")
+        tempo.extend(vlq(tick - last) + bytes([255, 6]) + vlq(len(name)) + name)
+        last = tick
+    buf += chunk(b"MTrk", tempo + vlq(total - last) + bytes([255, 47, 0]))
     for i, r in enumerate(roles):
         ch = 9 if r == "drums" else i
         body = bytearray([0, 255, 3, len(r)]) + r.encode()

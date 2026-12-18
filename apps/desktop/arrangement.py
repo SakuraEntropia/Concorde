@@ -1,16 +1,22 @@
-"""Six-part, sixteen-bar arrangement from a seed motif, with explicit write scope."""
+"""Six-part, section-driven arrangement from a seed motif, with explicit write scope."""
 
 from copy import deepcopy
 from hashlib import blake2b
 
+import phrase_plan
+import orchestration
+import part_writing
+from song_form import AUTO, FREE, generate, legacy
 from session import starter, RequestIssue, ROLES, review
 
 LENGTH = 64
 LABELS = ("主旋律", "对位", "和声", "贝斯", "拨弦", "鼓组")
-FORM = ("呈示", "发展", "高潮", "再现")
+
 STYLES = ("电影", "抒情", "电子", "流行")
 # Relative to C4. Close voicings keep the inner voices in the same register.
 CHORDS = {
+    "G:maj": (7, (-1, 2, 7)),
+    "D:7": (2, (0, 2, 6, 9)),
     "C:maj": (0, (0, 4, 7)),
     "A:min7": (9, (0, 4, 7, 9)),
     "F:maj": (5, (0, 5, 9)),
@@ -31,7 +37,10 @@ def project(seed=False):
     if seed:
         doc.update(starter())
     doc.update(
-        lengthQN=LENGTH, locks=doc.get("locks", []), harmony=PROGRESSIONS[0].split()
+        **legacy(LENGTH),
+        lengthQN=LENGTH,
+        locks=doc.get("locks", []),
+        harmony=PROGRESSIONS[0].split(),
     )
     return doc
 
@@ -57,21 +66,70 @@ def style_for(text):
     return 0
 
 
-def material(doc, text, tracks=ROLES, span=(0, LENGTH)):
-    style = style_for(text)
-    # Accompaniment follows the existing harmonic plan wherever keys are retained.
-    harmony = list(doc["harmony"])
-    if "keys" in tracks:
-        for i, label in enumerate(PROGRESSIONS[style].split()):
-            if span[0] <= 4 * i and 4 * i + 4 <= span[1]:
-                harmony[i] = label
-    out = project()
-    out["harmony"] = harmony
+def progression(genre, section, i, bar, style):
+    role = section["role"]
+    if genre == "古典":
+        figures = {
+            "answer": ("G:7", "E:min", "D:min", "G:7"),
+            "develop": ("A:min7", "D:min", "G:7", "C:maj", "F:maj", "G:7"),
+            "close": ("G:7", "C:maj"),
+        }
+        cycle = figures.get(role, ("C:maj", "F:maj", "G:7", "C:maj"))
+        return cycle[i % len(cycle)]
+    if genre == "现代":
+        return ("D:min", "A:min7", "E:min", "G:7")[(bar // 3) % 4]
+    if genre == "摇滚":
+        return (
+            ("F:maj", "G:7", "C:maj", "A:min7")
+            if role == "hook"
+            else ("A:min7", "C:maj", "G:7", "D:min")
+        )[i % 4]
+    if genre == FREE:
+        return ("C:maj", "E:min", "F:maj", "D:min", "G:7")[
+            (bar + section["energy"] // 20) % 5
+        ]
+    return PROGRESSIONS[style].split()[bar % 16]
+
+
+def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     seed = [n[3] for n in doc["upper"] if n[1] < 8] or [
         n[3] for n in starter()["upper"][:8]
     ]
     if "逆行" in text or "reverse" in text.lower():
         seed.reverse()
+    partial = span is not None
+    form = (
+        generate(text, genre, seed)
+        if span is None
+        else {k: doc[k] for k in ("genre", "sections", "lengthQN")}
+    )
+    genre = form["genre"]
+    span = span or (0, form["lengthQN"])
+    sections = form["sections"]
+    style = {"配乐": 0, "抒情": 1, "电子": 2, "流行": 3}.get(genre, 0)
+    if partial:
+        style = style_for(text)
+    out = project()
+    out.update(form)
+    harmony = []
+    for part in sections:
+        for pos, t in enumerate(range(part["startQN"], part["endQN"], 4)):
+            if "keys" not in tracks or not span[0] <= t <= t + 4 <= span[1]:
+                chord = doc["harmony"][t // 4]
+            else:
+                chord = progression(genre, part, pos, t // 4, style)
+                if t == form["lengthQN"] - 4 and genre != "现代":
+                    chord = "C:maj"
+            harmony.append(chord)
+    phrases = phrase_plan.plan(form)
+    performance = orchestration.schedule(form, phrases, text)
+    if "keys" in tracks:
+        phrase_plan.shape_harmony(harmony, phrases, span)
+    cadential_bars = {q["endQN"] - 4 for q in phrases if q["cadence"]}
+    out["harmony"] = harmony
+    peak = max(sections, key=lambda part: part["energy"])
+    crest = peak["startQN"] + 4 * ((peak["endQN"] - peak["startQN"]) // 8)
+    classical, rock, modern = genre == "古典", genre == "摇滚", genre == "现代"
     fingerprint = blake2b(text.strip().encode(), digest_size=16).digest()
     inverse = "倒影" in text or "invert" in text
     imitate = inverse or any(w in text for w in ("模仿", "复调", "卡农", "canon"))
@@ -88,71 +146,134 @@ def material(doc, text, tracks=ROLES, span=(0, LENGTH)):
         )
 
     for bar, label in enumerate(harmony):
-        section, pos = divmod(bar, 4)
+        part = next(
+            part for part in sections if part["startQN"] <= bar * 4 < part["endQN"]
+        )
+        pos = bar - part["startQN"] // 4
+        role, energy = part["role"], part["energy"]
+        last = bar * 4 + 4 == part["endQN"]
+        if role == "dissolve":
+            energy = max(5, energy - pos * 5)
+        if role in ("build", "layer"):
+            energy = min(99, energy + pos * 5)
+        dense = energy >= 75
+        sparse = energy <= 30
+        repeat = role in ("hook", "verse", "riff", "outro", "return")
+        shifting = role in ("shift", "layer")
         root, tones = CHORDS[label]
         t = bar * 4
-        lift = (0, 7, 16, 3)[section] - (10 if quiet else 0)
-        final = bar == 15
-        variation = fingerprint[bar] % 3
+        lift = (energy - 40) // 3 - (10 if quiet else 0)
+        final = bar == len(harmony) - 1
+        variation = fingerprint[(pos if repeat else bar) % 16] % 3
         # Establish the seed, sequence it, widen the register and return home.
         for j in range(4):
             beat = t + j
             idx = (pos % 2) * 4 + j
-            src = seed[(7 - idx if section == 1 else idx) % len(seed)]
-            p = src + (0, -3, 5, 0)[section]
-            if section == 2 and j == 2:
+            if modern:
+                idx = (j + pos * (1 if shifting else 0)) % min(3, len(seed))
+            elif role == "develop":
+                idx = (idx + pos) % min(4, len(seed))
+            elif role in ("riff", "outro"):
+                idx = j % 3
+            p = seed[idx % len(seed)]
+            if role == "invert":
+                p = 2 * seed[0] - p
+            elif role == "develop":
+                p += (-3, 0, 2, 5)[pos % 4]
+            elif role in ("answer", "build"):
+                p -= 3
+            elif dense:
+                p += 5
+            if dense and j == 2:
                 p += 3
-            if beat >= 8 or not doc["upper"]:
+            if role == "return" and pos < 2:
+                p = seed[idx % len(seed)]
+            elif modern:
+                p += (pos + j) % 3 if shifting else 0
+            elif beat >= 8 or not doc["upper"]:
                 p = (
                     chord_tone(p, tones)
                     if j % 2 == 0
                     else chord_tone(p + variation - 1, (0, 2, 4, 5, 7, 9, 11))
                 )
-            if beat in (40, 41):
+            if beat in (crest, crest + 1) and role == "peak":
                 p = 81
             if final:
-                p = (72, 67, 72, 72)[j]
+                if modern or genre == FREE:
+                    p = seed[j % len(seed)]
+                elif rock:
+                    p = (67, 64, 60, 60)[j]
+                else:
+                    p = (72, 67, 72, 72)[j]
             if "upper" not in tracks or not span[0] <= beat < span[1]:
                 p = next((n[3] for n in doc["upper"] if n[1] <= beat < n[1] + n[2]), p)
-            if not final or j < 3:
+            if (not final or j < 3) and not (sparse and not final and j % 2):
                 add(
                     "upper",
                     beat,
                     2
                     if final and j == 2
                     else 0.5
-                    if (section == 2 and j in (1, 3) and beat != 41)
-                    or (section == 1 and j == 3)
+                    if (dense and j in (1, 3) and beat != crest + 1)
+                    or (role in ("build", "develop", "variation") and j == 3)
                     else 1,
                     p,
                     80 + lift + (6 if j == 0 else -j),
                 )
-                if section == 2 and j == 1 and beat != 41:
+                if dense and j == 1 and beat != crest + 1 and not final:
                     add("upper", beat + 0.5, 0.5, chord_tone(p + 2, tones), 72 + lift)
-            if beat and (not final or j == 0):
+            if beat and (not final or j == 0) and (not sparse or j == 0):
                 prev = next(
                     (n[3] for n in reversed(out["upper"]) if n[1] <= beat - 1), p
                 )
                 answer = (2 * seed[0] - prev if inverse else prev) - 7
-                if not imitate:
+                if classical and role in ("answer", "develop"):
+                    answer = chord_tone(prev - 7, tones)
+                elif not imitate:
                     answer = chord_tone(p - 9 + (variation if j % 2 else 0), tones)
                 add(
                     "lower",
                     beat,
                     4 if final else 0.5 if j == 3 and not imitate else 1,
-                    64 if final else min(p - 2, answer),
+                    (chord_tone(p - 9, tones) if modern or genre == FREE else 64)
+                    if final
+                    else min(p - 2, answer),
                     59 + lift,
                 )
-        for k, interval in enumerate(tones):
-            add("keys", t, 4, 60 + interval, 45 + lift, k)
+        if rock and not final:
+            for offset in (
+                (0, 1.5, 2, 3.5) if role in ("hook", "riff", "outro") else (0, 2)
+            ):
+                for k, interval in enumerate((0, 7)):
+                    add("keys", t + offset, 0.5, 48 + root + interval, 68 + lift, k)
+        else:
+            for k, interval in enumerate(tones):
+                add(
+                    "keys",
+                    t,
+                    4,
+                    60 + interval + (1 if modern and k == 1 and shifting else 0),
+                    45 + lift,
+                    k,
+                )
         bass = 36 + root
         pattern = (
             (0,)
-            if final or (section == 0 and not dance)
-            else ((0, 1.5, 2, 3.5) if dance or section == 2 else (0, 2))
+            if final or ((sparse or role == "theme") and not dance)
+            else ((0, 1.5, 2, 3.5) if dance or dense else (0, 2))
         )
         if style == 3 and not final:
-            pattern = (0, 1.5, 2.5, 3.5) if section == 2 else (0, 1.5, 2.5)
+            pattern = (0, 1.5, 2.5, 3.5) if dense else (0, 1.5, 2.5)
+        if rock and not final:
+            pattern = (
+                (0, 0.5, 1.5, 2, 2.5, 3.5)
+                if role in ("riff", "hook", "outro")
+                else (0, 1.5, 2, 3)
+            )
+        if modern and not final:
+            pattern = (0, 1.5, 3) if shifting else (0,)
+        if t in cadential_bars:
+            pattern = (0,)
         for i, offset in enumerate(pattern):
             end = pattern[i + 1] if i + 1 < len(pattern) else 4
             add(
@@ -163,13 +284,24 @@ def material(doc, text, tracks=ROLES, span=(0, LENGTH)):
                 76 + lift - 4 * i,
             )
         if final:
-            add("pluck", t, 2, 79, 52)
-            add("drums", t, 0.5, 36, 77)
-            add("drums", t, 0.75, 49, 46, 1)
+            add("pluck", t, 2, 72 + tones[-1], 52)
+            add("drums", t, 0.5, 43 if classical else 36, 54 if classical else 77)
+            if not classical and not modern and genre != FREE:
+                add("drums", t, 0.75, 49, 46, 1)
             continue
-        step = 0.5 if dance or section == 2 or (section == 1 and not quiet) else 1
+        step = (
+            0.5
+            if dance
+            or dense
+            or (role in ("build", "variation", "develop") and not quiet)
+            else 1
+        )
+        if sparse:
+            step = 2
+        if classical and role in ("variation", "develop"):
+            step = 0.5
         for k in range(int(4 / step)):
-            tone = tones[(k + (variation if section == 1 else pos)) % len(tones)]
+            tone = tones[(k + (variation if role == "build" else pos)) % len(tones)]
             add(
                 "pluck",
                 t + k * step,
@@ -177,10 +309,22 @@ def material(doc, text, tracks=ROLES, span=(0, LENGTH)):
                 72 + tone,
                 (43 if quiet else 54) + lift - 6 * (k % 2),
             )
-        # Layer percussion over the first phrase and thin out before the cadence.
-        kicks = (0, 1, 2, 3) if dance else (0, 1.5, 2.5) if section == 2 else (0, 2)
+        if classical:
+            if last:
+                add("drums", t + 3, 0.5, 43, 48 + lift)
+            continue
+        if modern:
+            for k in range(pos % 3 if shifting else 0, 8, 3 if shifting else 6):
+                add("drums", t + k / 2, 0.25, 42 if k % 2 else 45, 47 + lift)
+            continue
+        if sparse:
+            add("drums", t, 0.5, 36, 49 + lift)
+            continue
+        kicks = (0, 1, 2, 3) if dance else (0, 1.5, 2.5) if dense else (0, 2)
         if style == 3:
             kicks = (0, 1.5, 2.5) if pos % 2 else (0, 2, 2.5)
+        if rock:
+            kicks = (0, 0.5, 2, 2.5) if role == "hook" else (0, 1.5, 2.5)
         for offset in kicks:
             add("drums", t + offset, 0.5, 36, 81 + lift)
         if bar > 0 or dance:
@@ -189,24 +333,56 @@ def material(doc, text, tracks=ROLES, span=(0, LENGTH)):
         if bar >= 2 or dance:
             for k in range(0, 8, 2 if quiet else 1):
                 add("drums", t + k / 2, 0.25, 42, 36 + lift - 9 * (k % 2), 2)
-        if pos == 3 or bar == 14:
+        if last or bar == len(harmony) - 2:
             for k, p in enumerate((45, 43, 41)):
                 add("drums", t + 3.25 + k * 0.25, 0.25, p, 59 + lift + k * 5, 3)
+    if "upper" in tracks:
+        phrase_plan.voice_lead(out, phrases, doc if partial else None)
+    if "lower" in tracks:
+        melody = out["upper"] if "upper" in tracks else doc["upper"]
+        for n in out["lower"]:
+            last_notes = [u for u in melody if u[1] <= n[1]]
+            if not last_notes:
+                continue
+            current = last_notes[-1][3]
+            if imitate:
+                prior = next(
+                    (u[3] for u in reversed(last_notes) if u[1] <= n[1] - 1), current
+                )
+                n[3] = max(
+                    36,
+                    min(current - 2, (2 * seed[0] - prior if inverse else prior) - 7),
+                )
+            elif n[3] >= current or (not modern and n[3] == current - 1):
+                n[3] = max(
+                    36, chord_tone(current - 7, CHORDS[harmony[int(n[1] // 4)]][1])
+                )
     for notes in (out[r] for r in ROLES):
         notes.sort(key=lambda n: (n[1], n[3]))
+    part_writing.pulse(out, phrases, text, style, imitate)
+    orchestration.govern(out, performance, tracks, span)
+    part_writing.finish(out, CHORDS, tracks, doc, imitate)
     return out
 
 
-def arrange(doc, text, focus, span, modern, control):
+def arrange(doc, text, focus, span, modern, control, genre=AUTO):
     tracks = scope(control, focus)
-    a, b = span if control else (0, LENGTH)
-    generated = material(doc, text, tracks, (a, b))
+    generated = material(doc, text, tracks, span if control else None, genre)
+    a, b = span if control else (0, generated["lengthQN"])
     out = deepcopy(doc)
     locked = {lock["id"] for lock in doc["locks"]}
+    if not control and any(
+        n[0] in locked and n[1] + n[2] > b for r in ROLES for n in doc[r]
+    ):
+        raise RequestIssue("新曲较短，末尾有锁定音。请增加小节数或先解锁。")
     # Keep an entire locked event (including its ID), even across changes of rhythm.
     # Don't truncate notes at either boundary of a local regeneration.
     for role in tracks:
-        keep = [n for n in doc[role] if n[0] in locked or n[1] < a or n[1] + n[2] > b]
+        keep = [
+            n
+            for n in doc[role]
+            if n[0] in locked or (control and (n[1] < a or n[1] + n[2] > b))
+        ]
         blocked = {n[0] for n in keep}
         fresh = []
         for n in generated[role]:
@@ -221,7 +397,8 @@ def arrange(doc, text, focus, span, modern, control):
                 continue
             fresh.append(n)
         out[role] = sorted(keep + fresh, key=lambda n: (n[1], n[3]))
-    out["harmony"] = generated["harmony"]
+    for field in ("harmony", "genre", "sections", "lengthQN"):
+        out[field] = generated[field]
     changed = [r for r in tracks if doc[r] != out[r]]
     if not changed:
         raise RequestIssue("选区已符合该编配，试试另一种风格或扩大选区。")
@@ -230,14 +407,14 @@ def arrange(doc, text, focus, span, modern, control):
     return (
         out,
         focus if focus in changed else changed[0],
-        f"{STYLES[style_for(text)]}编配 · {len(changed)} 轨更新 · 第 {a + 1}–{b} 拍",
+        f"{out['genre']}编配 · {len(changed)} 轨更新 · 第 {a + 1}–{b} 拍",
     )
 
 
 def demo():
     """Open with a playable arrangement, retaining the hand-written opening."""
     seed = project(True)
-    song = material(seed, "First Light")
+    song = material(seed, "First Light", genre="配乐")
     for role in ("upper", "lower"):
         song[role] = seed[role] + [n for n in song[role] if n[1] >= 16]
     song["locks"] = seed["locks"]

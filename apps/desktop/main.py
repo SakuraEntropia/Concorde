@@ -6,10 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
 import audio
+from app_icon import set_icon
+from orchestration import regions
+from form_view import show_form
 import plugin_host as host
 from plugin_panel import RackWindow
+from song_form import AUTO, GENRES, ideas_for
 from session import ROLES as NAMES, RequestIssue
-from arrangement import demo, LENGTH, LABELS as TRACKS, FORM, scope
+from arrangement import demo, LABELS as TRACKS, scope
 from file_menu import FileMenu
 from assistant_engine import compose
 from viewport import Roll, clamp
@@ -37,7 +41,7 @@ def pitch(p):
 class Desk(FileMenu):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.5   /   First Light")
+        root.title("Concorde 0.6   /   First Light")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -48,16 +52,17 @@ class Desk(FileMenu):
         self.logo = tk.PhotoImage(
             file=str(Path(__file__).with_name("assets") / "concorde.png")
         )
-        root.iconphoto(True, self.logo)
+        set_icon(root, self.logo)
         self.rack = {}
         self.panel = None
         self.host_pool = ThreadPoolExecutor(1)
         self.export_job = None
         self.doc = demo()
+        self.genre = AUTO
         self.preview = None
         self.before = False
         self.role = 1
-        self.span = (0, LENGTH)
+        self.span = (0, self.doc["lengthQN"])
         self.sel = None
         self.past = []
         self.redos = []
@@ -81,7 +86,7 @@ class Desk(FileMenu):
         self.drag = None
         self.control = 0
         self.proposal = None
-        self.roll = Roll(length=LENGTH)
+        self.roll = Roll(length=self.doc["lengthQN"])
         self.fit(redraw=False)
         self.future = None
         self.previous_view = None
@@ -270,7 +275,7 @@ class Desk(FileMenu):
         self.slider_width = P - 48
         half = (P - 44) / 2
         self.left = L = 145
-        self.w = w = (S - L) / LENGTH
+        self.w = w = (S - L) / self.doc["lengthQN"]
         self.height = H
         active = self.active()
         role = NAMES[self.role]
@@ -280,7 +285,7 @@ class Desk(FileMenu):
         c.create_image(29, 27, image=self.logo)
         self.txt(55, 26, "Concorde", INK, 17, True)
         mark = " ●" if self.dirty else ""
-        self.root.title(f"Concorde 0.5   /   {self.title}{mark}")
+        self.root.title(f"Concorde 0.6   /   {self.title}{mark}")
         self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
         self.button(
             216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
@@ -334,9 +339,15 @@ class Desk(FileMenu):
         self.rect(0, 55, S, 28, PANEL)
         self.txt(10, 69, "音轨" if not self.control else "TRACKS", MUTED, 11, True)
         self.button(68, 58, 72, 21, "插件  +", self.plugins, UP, MINT, 11)
-        for i in range(4):
-            x = L + i * 16 * w
-            self.txt(x + 6, 68, f"{i * 4 + 1:02}    {FORM[i]}", INK, 11, True)
+        for i, part in enumerate(active["sections"]):
+            x = L + part["startQN"] * w
+            width = (part["endQN"] - part["startQN"]) * w
+            name = part["name"]
+            if width > len(name) * 12 + 40:
+                name = f"{part['startQN'] // 4 + 1:02}  {name}"
+            if len(name) * 11 > width - 6:
+                name = name[: max(1, int((width - 8) / 11))] if width >= 20 else ""
+            self.txt(x + 4, 68, name, INK, 11, True)
             self.rect(x, 55, 1, self.divider - 55, EDGE)
         for j, r in enumerate(NAMES):
             h = self.lane_height
@@ -375,20 +386,19 @@ class Desk(FileMenu):
                 BG if self.mute[j] else INK,
                 10,
             )
-            for block in range(4):
-                x = L + 16 * w * block
-                present = any(16 * block <= n[1] < 16 * block + 16 for n in ns)
+            for start, end in regions(ns):
+                x = L + w * start
                 self.rect(
-                    x + 1,
-                    y + 2,
-                    w * 16 - 2,
-                    h - 4,
-                    (DARK[j] if not self.mute[j] else UP) if present else "#191b20",
+                    x,
+                    y + 3,
+                    max(1, w * (end - start)),
+                    h - 6,
+                    DARK[j] if not self.mute[j] else UP,
                     col if j == self.role else "",
-                    3,
+                    2,
                 )
-                for k in (1, 2, 3):
-                    self.rect(x + w * 4 * k, y + 3, 1, h - 6, "#24272d")
+            for k in range(4, active["lengthQN"], 4):
+                self.rect(L + w * k, y + 3, 1, h - 6, "#272931")
             high = max((n[3] for n in ns), default=0)
             lo = min((n[3] for n in ns), default=0)
             for n in ns:
@@ -409,7 +419,19 @@ class Desk(FileMenu):
         self.txt(
             S + 43, 78, "一起写歌" if not self.control else "Composer", INK, 15, True
         )
-        if self.control:
+        if not self.control:
+            self.button(
+                W - 156,
+                63,
+                138,
+                30,
+                "类型 · " + self.genre + " ▾",
+                self.choose_genre,
+                UP,
+                MINT,
+                12,
+            )
+        else:
             self.button(
                 W - 108,
                 65,
@@ -527,12 +549,7 @@ class Desk(FileMenu):
             if not self.control:
                 self.txt(S + 18, 196, "你想听什么样的音乐？", INK, 19, True)
                 self.txt(S + 18, 224, "说说心情、场景，或你喜欢的风格。", MUTED, 13)
-                ideas = [
-                    ("电影感", "写一首电影配乐，像在云海上飞行"),
-                    ("温柔钢琴", "用温柔的钢琴写一首抒情曲"),
-                    ("轻快流行", "轻快的流行歌，适合夏天出发"),
-                    ("电子舞曲", "写一首电子舞曲，鼓点有力量"),
-                ]
+                ideas = ideas_for(self.genre)
                 for i, (label, prompt) in enumerate(ideas):
                     self.button(
                         S + 18 + (i % 2) * (half + 8),
@@ -646,13 +663,16 @@ class Desk(FileMenu):
         self.txt(
             W - 14,
             H - 12,
-            "空格 播放 / 暂停"
+            f"{active['genre']}  ·  {active['lengthQN'] // 4} 小节     空格 播放 / 暂停"
             if not self.control
-            else "C MAJOR     /     16 BARS     /     LOCAL ENGINE",
+            else f"{active['genre']}   /   {active['lengthQN'] // 4} BARS   /   LOCAL ENGINE",
             MUTED,
             10,
             anchor="e",
             mono=True,
+        )
+        self.button(
+            S - 75, H - 23, 73, 21, "看结构", lambda: show_form(self), UP, MINT, 11
         )
         self.cursor = c.create_line(L, 69, L, self.divider, fill="#f0f1f5", width=1)
         self.roll_cursor = c.create_line(
@@ -969,7 +989,7 @@ class Desk(FileMenu):
             t = (
                 self.beat_at(e.x)
                 if kind == "area"
-                else clamp(int((e.x - self.left) / self.w), 0, LENGTH - 1)
+                else clamp(int((e.x - self.left) / self.w), 0, self.doc["lengthQN"] - 1)
             )
             a = self.drag[1]
             self.span = (min(t, a), max(t, a) + 1)
@@ -994,7 +1014,7 @@ class Desk(FileMenu):
 
     def all(self):
         if not self.preview and not self.busy:
-            self.span = (0, LENGTH)
+            self.span = (0, self.doc["lengthQN"])
             self.draw()
 
     def focus(self):
@@ -1003,6 +1023,35 @@ class Desk(FileMenu):
             self.draw()
             self.entry.focus_set()
             self.entry.tag_add("sel", "1.0", "end-1c")
+
+    def choose_genre(self):
+        if self.busy or self.preview:
+            return
+        menu = tk.Menu(self.root, tearoff=False)
+        for g in GENRES:
+            menu.add_command(
+                label=("✓  " if self.genre == g else "    ") + g,
+                command=lambda g=g: self.change_genre(g),
+            )
+        if hasattr(self, "genre_menu"):
+            self.genre_menu.destroy()
+        self.genre_menu = menu
+        menu.tk_popup(
+            self.c.winfo_rootx() + self.c.winfo_width() - 156, self.c.winfo_rooty() + 95
+        )
+
+    def change_genre(self, genre):
+        self.genre = genre
+        self.message = "下次生成 · " + genre + "。也可以用 → 写下段落顺序。"
+        self.draw()
+
+    def sync_length(self):
+        length = self.doc["lengthQN"]
+        if length != self.roll.length:
+            self.roll.length = length
+            self.head = 0
+            self.span = (0, length)
+            self.roll.pan()
 
     def style(self):
         if not self.preview and not self.busy:
@@ -1063,6 +1112,7 @@ class Desk(FileMenu):
         self.past.append(self.doc)
         self.redos.clear()
         self.doc = d
+        self.sync_length()
         self.status = status
         self.draw()
 
@@ -1072,6 +1122,7 @@ class Desk(FileMenu):
             self.stop()
             b.append(self.doc)
             self.doc = a.pop()
+            self.sync_length()
             self.sel = None
             self.fit(False)
             self.message = ""
@@ -1140,6 +1191,7 @@ class Desk(FileMenu):
             self.modern,
             bool(self.control),
             control=self.control,
+            genre=self.genre,
         )
         self.future = f
 
@@ -1179,7 +1231,7 @@ class Desk(FileMenu):
                 self.message = edit.summary
                 self.head = self.span[0] if self.control else 0
                 if not self.control:
-                    self.span = (0, LENGTH)
+                    self.span = (0, self.doc["lengthQN"])
                     self.role = 1
                     self.fit(False)
                     self.accept()
@@ -1210,7 +1262,7 @@ class Desk(FileMenu):
         self.message = (
             "已采纳所选轨道，可撤销。"
             if self.control
-            else "写好了，按空格听听。随时可以撤销。"
+            else f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
         )
         self.head = self.span[0]
         self.commit(candidate, self.message)
@@ -1277,7 +1329,7 @@ class Desk(FileMenu):
         self.head = int(self.head)
         if self.status in ("播放中", "准备试听…"):
             self.status = "已暂停"
-        if self.head >= LENGTH:
+        if self.head >= self.doc["lengthQN"]:
             self.head = 0
 
     def play(self):
@@ -1328,7 +1380,7 @@ class Desk(FileMenu):
                 if self.closed or self.stamp != stamp:
                     return
                 self.head = start + (time.monotonic() - stamp) * self.bpm / 60
-                if self.head >= LENGTH:
+                if self.head >= self.doc["lengthQN"]:
                     self.rewind()
                     if self.loop:
                         self.play()

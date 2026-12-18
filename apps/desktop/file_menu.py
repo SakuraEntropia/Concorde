@@ -3,7 +3,8 @@
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
-from arrangement import project, LENGTH
+from arrangement import project
+from song_form import AUTO
 from session import ROLES
 import projects
 from plugin_panel import confirm_rack
@@ -187,7 +188,9 @@ class FileMenu:
         self.role = self.head = 0
         self.sel = self.drag = None
         self.inline = False
-        self.span = (0, LENGTH)
+        self.genre = AUTO if not path else self.doc["genre"]
+        self.roll.length = self.doc["lengthQN"]
+        self.span = (0, self.roll.length)
         self.message = self.history = ""
         self.status = "已打开工程" if path else "空白工程 · 输入要求生成完整编曲"
         self.saved = self.snapshot()

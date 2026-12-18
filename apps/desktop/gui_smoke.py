@@ -250,6 +250,34 @@ def smoke():
             m.open_file(other)
             assert err.called and m.path == dest and m.snapshot() == expected
             print("project menu / reopen / cancel / invalid file passed", flush=True)
+            slide(0)
+            with patch("tkinter.Menu.tk_popup"):
+                click(m.split + m.sidebar - 85, 77)
+                m.genre_menu.invoke(5)
+            assert m.genre == "摇滚"
+            m.send("摇滚独奏")
+            wait()
+            assert (
+                m.doc["genre"] == "摇滚" and m.roll.length == 96 and m.span == (0, 96)
+            ), (m.message, m.span)
+            click(m.split - 8, 70)
+            assert m.roll.right == 96
+            m.undo()
+            assert m.roll.length == 64 and m.head == 0
+            m.undo(True)
+            assert m.roll.length == 96
+            m.change_genre("不限定类型")
+            m.send("雾港3小节 → 追逐5小节 → 黎明2小节")
+            wait()
+            assert m.roll.length == 40 and m.doc["sections"][2]["name"] == "黎明"
+            click(m.split - 40, m.height - 13)
+            overview = next(
+                w
+                for w in root.winfo_children()
+                if isinstance(w, tk.Toplevel) and "听曲式" in w.title()
+            )
+            overview.destroy()
+            print("form menu / free form / variable timeline passed", flush=True)
         assert not failures, failures
     finally:
         m.cancel()

@@ -78,8 +78,19 @@ def score_packet(doc, modern):
     plan = theory(modern)
     if "harmony" in doc:
         plan["sections"] = [
-            [i * 16, (i + 1) * 16, label] for i, label in enumerate("ABCA")
+            [s["startQN"], s["endQN"], s["name"]] for s in doc["sections"]
         ]
+        from phrase_plan import inspect
+        from orchestration import facts
+        from part_writing import features
+
+        plan["partWriting"] = features(doc)
+
+        plan["orchestration"] = facts(doc)
+
+        plan["phraseRelations"] = inspect(doc)
+        plan["sectionThemes"] = [s["theme"] for s in doc["sections"]]
+        plan["songForm"] = {"genre": doc["genre"], "sections": doc["sections"]}
         plan["chords"] = [
             [i * 4, i * 4 + 4, label] for i, label in enumerate(doc["harmony"])
         ]
