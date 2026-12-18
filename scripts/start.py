@@ -45,4 +45,6 @@ elif mode == "--ui-test":
     print(window.title(), guide.title())
     window.destroy()
 else:
+    if mode == "--connect":
+        sys.argv.append(mode)
     runpy.run_path(sys.argv[0], run_name="__main__")

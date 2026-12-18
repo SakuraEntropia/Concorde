@@ -57,8 +57,9 @@ def build(app):
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     source = ROOT / "apps/desktop"
     for p in source.glob("*.py"):
-        if not p.name.startswith("test_") and p.name != "gui_smoke.py":
+        if not p.name.startswith("test_") and not p.name.startswith("gui_"):
             shutil.copyfile(p, dest / p.name)
+    shutil.copyfile(source / "score_loop.mjs", dest / "score_loop.mjs")
     for name in ("Concorde.icns", "concorde.png"):
         shutil.copyfile(source / "assets" / name, dest / "assets" / name)
     shutil.copyfile(source / "assets/Concorde.icns", resources / "Concorde.icns")
@@ -74,6 +75,21 @@ def build(app):
     shutil.copyfile(
         ROOT / "compiler/examples/peak.json", compiler / "examples/peak.json"
     )
+    orchestra = ROOT / "plugins/Orchestra"
+    bank = orchestra / "bin/darwin/Concorde Orchestra.vst3"
+    if not (bank / "Contents/Resources/TimGM6mb.sf2").is_file():
+        raise SystemExit("Build Concorde Orchestra before installing")
+    check("/usr/bin/codesign", "--verify", "--strict", bank)
+    shutil.copytree(bank, runtime / "plugins/Orchestra/bin/darwin" / bank.name)
+    for name in (
+        "TimGM6mb.NOTICE",
+        "LICENSE-AGPL.md",
+        "GPL-2.0.txt",
+        "tsf.h",
+        "Orchestra.cpp",
+        "CMakeLists.txt",
+    ):
+        shutil.copyfile(orchestra / name, runtime / "plugins/Orchestra" / name)
     host = ROOT / ".concorde-local/host"
     if host.is_dir():
         shutil.copytree(

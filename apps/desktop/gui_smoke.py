@@ -17,6 +17,10 @@ def smoke():
     failures = []
     root.report_callback_exception = lambda exc, val, tb: failures.append(str(val))
     m = Desk(root)
+    assert not any(m.doc[r] for r in ROLES) and set(m.doc["harmony"]) == {"N"}
+    assert not m.dirty and not m.entry.get("1.0", "end-1c") and m.title == "未命名"
+    m.open_example()
+    m.offline = True
     root.update()
 
     def wait():
@@ -287,7 +291,7 @@ def smoke():
                 assert m.popup.entrycget(0, "label") == "新建空白工程"
                 click(238, 26)
                 assert m.path == dest and not m.dirty and dest.exists()
-                m.popup.invoke(5)
+                m.popup.invoke("另存为…")
                 assert (
                     m.path == other
                     and not m.dirty
@@ -300,9 +304,14 @@ def smoke():
             with patch("file_menu.messagebox.askyesnocancel", return_value=False):
                 m.new_file()
                 assert m.path is None and not any(m.doc[r] for r in ROLES)
+            root.update()
+            assert not any(
+                isinstance(w, tk.Toplevel) and "新建工程" in w.title()
+                for w in root.winfo_children()
+            )
             m.entry.delete("1.0", "end")
             m.entry.insert("1.0", "抒情钢琴编配")
-            click(m.split + m.sidebar - 60, m.height - 70)
+            widget_click(m.submit)
             wait()
             assert all(m.doc[r] for r in ROLES) and not m.preview and m.dirty
             m.undo()

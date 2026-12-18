@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from session import ROLES
+import orchestra
 
 WORKER = Path(__file__).with_name("plugin_worker.py")
 KINDS = ("instrument", "effect")
@@ -86,6 +87,10 @@ def validate_rack(rack):
                 or not slot["path"].lower().endswith((".vst3", ".component"))
             ):
                 raise ValueError("Invalid plugin reference")
+            if orchestra.patch_number(slot) is not None and (
+                slot["state"] or slots.get("instrument") is not slot
+            ):
+                raise ValueError("Invalid built-in slot")
             base64.b64decode(slot["state"], validate=True)
     return rack
 
@@ -127,12 +132,13 @@ def run(action, **kwargs):
         return result
 
 
-def render(path, doc, bpm, mute, start=0, rack=None):
+def render(path, doc, bpm, mute, start=0, rack=None, end=None):
     import audio
 
     slots = active(rack or {}, mute)
-    if not slots:
-        return audio.render(path, doc, bpm, mute, start)
+    host_root = WORKER.parents[2] / ".concorde-local" / "host"
+    if not slots and not (doc.get("mix") and (host_root / "pedalboard").is_dir()):
+        return audio.render(path, doc, bpm, mute, start, end)
     validate_rack(slots)
     dest = Path(path)
     # Only replace the destination after a successful host render.
@@ -144,6 +150,7 @@ def render(path, doc, bpm, mute, start=0, rack=None):
             bpm=bpm,
             mute=mute,
             start=start,
+            end=end,
             rack=slots,
             wav=str(wav.absolute()),
         )

@@ -46,6 +46,10 @@ def validate(data):
         import automation
 
         automation.validate(doc["automation"])
+    if "mix" in doc:
+        import mixing
+
+        mixing.checked(doc["mix"])
     if "shape" in doc:
         from dynamics import DEFAULT
 
@@ -85,7 +89,7 @@ def validate(data):
             )
             last = b
     require(
-        set(doc) - {"automation", "shape", "performance", "keyAreas"}
+        set(doc) - {"automation", "shape", "performance", "keyAreas", "mix"}
         == {*ROLES, "harmony", "locks", "lengthQN", "genre", "sections"}
     )
     require(
@@ -115,7 +119,7 @@ def validate(data):
     require(
         isinstance(chords, list)
         and len(chords) == length // 4
-        and all(isinstance(x, str) and x in CHORDS for x in chords)
+        and all(isinstance(x, str) and (x in CHORDS or x == "N") for x in chords)
     )
     notes = {}
     for r in ROLES:
@@ -138,7 +142,7 @@ def validate(data):
             )
             require(
                 prior <= t
-                and 0 < d <= 4
+                and 0 < d <= length
                 and round((t + d) * 12) <= length * 12
                 and integer(p, 36, 84)
                 and integer(v, 1, 127)

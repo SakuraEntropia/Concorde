@@ -1,0 +1,48 @@
+{
+  "Name": "Concorde Orchestra",
+  "Version": "1.0.0",
+  "Factory Info": {
+    "Vendor": "Concorde",
+    "URL": "",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false,
+    },
+  },
+  "Classes": [
+    {
+      "CID": "ABCDEF019182FAEB436E63644F636861",
+      "Category": "Audio Module Class",
+      "Name": "Concorde Orchestra",
+      "Vendor": "Concorde",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+    {
+      "CID": "ABCDEF011234ABCD436E63644F636861",
+      "Category": "Component Controller Class",
+      "Name": "Concorde Orchestra",
+      "Vendor": "Concorde",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+  ],
+}

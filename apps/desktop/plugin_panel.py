@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, messagebox
 from arrangement import LABELS
 from session import ROLES
 import plugin_host as host
+import orchestra
 
 BG = "#1b1d21"
 INK = "#edf0f6"
@@ -47,6 +48,25 @@ class RackWindow:
         self.track.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         button(header, "添加目录", self.folder)
         button(header, "重新扫描", self.scan)
+        self.bank = tk.Menubutton(
+            header,
+            text="管弦乐 ▾",
+            bg=BG,
+            fg=MINT,
+            activeforeground=MINT,
+            activebackground=BG,
+            relief="flat",
+        )
+        self.bank.pack(side="left", padx=6)
+        menu = tk.Menu(self.bank, tearoff=False)
+        self.bank.configure(menu=menu)
+        for family, choices in orchestra.GROUPS.items():
+            sub = tk.Menu(menu, tearoff=False)
+            for number, patch_name in choices.items():
+                sub.add_command(
+                    label=patch_name, command=lambda n=number: self.orchestral(n)
+                )
+            menu.add_cascade(label=family, menu=sub)
         self.slots = {}
         for kind, title in zip(host.KINDS, ("乐器", "FX")):
             f = row()
@@ -70,7 +90,9 @@ class RackWindow:
             side="left", fill="x", expand=True
         )
         self.query.trace_add("write", lambda *_: self.filter())
-        self.status = tk.StringVar(value="选中插件后，点乐器或 FX 旁的「载入所选」。")
+        self.status = tk.StringVar(
+            value="从「管弦乐」选择内置 VST3 音色，或在下方选择本机插件。"
+        )
         tk.Label(
             w,
             textvariable=self.status,
@@ -172,6 +194,12 @@ class RackWindow:
         else:
             self.status.set("请先载入插件。")
 
+    def orchestral(self, number):
+        if not orchestra.PATH.exists():
+            self.status.set("未找到本平台的管弦 VST3。请先构建 Concorde Orchestra。")
+            return
+        self.start("inspect", self.role, "instrument", orchestra.slot(number))
+
     def attach(self, kind):
         if not self.list.selection():
             self.status.set("请先在下方选择一个插件。")
@@ -221,7 +249,14 @@ class RackWindow:
 
 def confirm_rack(root, rack):
     # Loading a project never silently executes native code or restores opaque blobs.
-    paths = sorted({v["path"] for slots in rack.values() for v in slots.values()})
+    paths = sorted(
+        {
+            v["path"]
+            for slots in rack.values()
+            for v in slots.values()
+            if orchestra.patch_number(v) is None
+        }
+    )
     if not paths:
         return True
     return messagebox.askyesnocancel(

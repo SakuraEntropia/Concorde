@@ -9,6 +9,7 @@ import wave
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".concorde-local" / "host")]
 import audio
+import orchestra
 from session import ROLES
 from plugin_host import PluginError, MAX_STATE, SUFFIXES
 
@@ -30,14 +31,19 @@ def messages(notes, bpm, pedal=()):
 
 
 def load(slot, kind):
-    path = Path(slot["path"])
+    path = orchestra.resolve(slot)
     if (
         not path.is_absolute()
         or path.suffix.lower() not in SUFFIXES
         or not path.exists()
     ):
         raise PluginError(f"无法找到 {path.name}，请重新选择或旁通。")
-    plug = pb.load_plugin(str(path), plugin_name=slot.get("name") or None)
+    index = orchestra.patch_number(slot)
+    if index is not None:
+        plug = pb.load_plugin(str(path))
+        plug.parameters["instrument"].raw_value = index / 128
+    else:
+        plug = pb.load_plugin(str(path), plugin_name=slot.get("name") or None)
     if not (plug.is_instrument if kind == "instrument" else plug.is_effect):
         raise PluginError("该入口类型与插槽不符。请切换乐器 / FX 或更换入口。")
     if slot.get("state"):
@@ -71,7 +77,7 @@ def internal(notes, bpm, i, n):
     return out
 
 
-def mix(doc, bpm, mute, start, rack, wav):
+def mix(doc, bpm, mute, start, rack, wav, end=None):
     duration = doc["lengthQN"] * 60 / bpm
     n = round(duration * RATE)
     master = np.zeros((2, n), dtype=np.float32)
@@ -104,10 +110,19 @@ def mix(doc, bpm, mute, start, rack, wav):
             fx = load(slots["effect"], "effect")
             signal = stereo(fx(signal, RATE, buffer_size=512), n)
             del fx
+        if r in doc.get("mix", {}):
+            from mixing import channel
+
+            signal = channel(signal, doc["mix"][r], RATE, np, pb)
         master += signal
     master *= 0.92 / max(1, float(np.max(np.abs(master))))
     # Run from the beginning so seeking retains sustained notes and effect tails.
-    result = master[:, round(start * 60 * RATE / bpm) :]
+    result = master[
+        :,
+        round(start * 60 * RATE / bpm) : (
+            None if end is None else round(end * 60 * RATE / bpm)
+        ),
+    ]
     with wave.open(wav, "wb") as f:
         f.setparams((2, 2, RATE, 0, "NONE", ""))
         f.writeframes((result.T * 32767).astype("<i2").tobytes())
@@ -118,7 +133,7 @@ def dispatch(action, **job):
     if action == "render":
         return mix(**job)
     slot = job["slot"]
-    path = Path(slot["path"])
+    path = orchestra.resolve(slot)
     if (
         path.suffix.lower() not in SUFFIXES
         or not path.is_absolute()
@@ -135,6 +150,13 @@ def dispatch(action, **job):
     plug = load(slot, job["kind"])
     if action == "editor":
         plug.show_editor()
+    if orchestra.patch_number(slot) is not None:
+        return dict(
+            slot=orchestra.slot(
+                round(plug.parameters["instrument"].raw_value * 128),
+                slot.get("bypass", False),
+            )
+        )
     state = base64.b64encode(plug.raw_state).decode("ascii")
     if len(state) > MAX_STATE:
         raise PluginError("插件状态过大，请使用较小的预设。")

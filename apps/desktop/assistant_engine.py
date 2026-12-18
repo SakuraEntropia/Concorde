@@ -6,8 +6,6 @@ from phrase_plan import inspect as phrase_checks
 from song_form import AUTO
 from dataclasses import dataclass
 import http.client
-import json
-import os
 
 from session import (
     make_proposal,
@@ -23,43 +21,6 @@ class Edit:
     score: dict
     role: str
     summary: str
-
-
-def local_model(packet):
-    # No remote URL or token. The artist explicitly selects an installed local model.
-    model = os.environ["CONCORDE_OLLAMA_MODEL"]
-    request = {
-        "model": model,
-        "stream": False,
-        "format": "json",
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    'Propose a musical edit. Return JSON only, {"pitches":{"eventID":60}}. '
-                    "Use existing editable IDs only, integer pitches C2..C6. Keep locked and intentional notes. "
-                    "Follow the composer request. Fix errors using compiler feedback. Warnings are optional. "
-                    "Do not return a report, explanation, or executable code."
-                ),
-            },
-            {"role": "user", "content": json.dumps(packet, ensure_ascii=False)},
-        ],
-        "options": {"temperature": 0.2, "num_predict": 512},
-    }
-    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=25)
-    try:
-        conn.request(
-            "POST",
-            "/api/chat",
-            json.dumps(request).encode(),
-            {"Content-Type": "application/json"},
-        )
-        response = conn.getresponse()
-        if response.status != 200:
-            raise OSError("Local model unavailable")
-        return json.loads(json.loads(response.read(65536))["message"]["content"])
-    finally:
-        conn.close()
 
 
 def model_edit(doc, request, role, span, modern, professional, provider):
@@ -159,8 +120,6 @@ def compose(
     limit = 512 if control == 0 else 128
     if not request.strip() or len(request) > limit:
         raise RequestIssue(f"请写下你的想法，最多 {limit} 字。")
-    if provider is None and os.getenv("CONCORDE_OLLAMA_MODEL", "").strip():
-        provider = local_model
     if control is not None:
         exact = any(
             k in request.lower()
@@ -221,7 +180,7 @@ def compose(
     try:
         score, target, summary, _ = make_proposal(doc, request, role, span, modern)
         if control is not None and target != role:
-            raise RequestIssue("这条指令需要修改对位轨。请先选择对位轨。")
+            raise RequestIssue("这条指令需要修改第二轨。请先选择第二轨。")
         return Edit(score, target, summary)
     except Rejected as failure:
         # Exact operations are contracts. Never substitute a free edit for a failed lock.

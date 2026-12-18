@@ -7,14 +7,22 @@ from arrangement import project
 from song_form import AUTO
 from session import ROLES
 import projects
+import cloud_panel
 from plugin_panel import confirm_rack
 
 FILTER = [("Concorde 工程", "*.concorde")]
 
 
+def blank_score():
+    d = project()
+    d["harmony"] = ["N"] * (d["lengthQN"] // 4)
+    d["sections"][0]["name"] = "未命名"
+    return d
+
+
 class FileMenu:
     path = None
-    title = "First Light"
+    title = "未命名"
 
     def init_files(self, mod, shortcut):
         self.saved = self.snapshot()
@@ -52,7 +60,9 @@ class FileMenu:
             )
 
         action("新建空白工程", self.new_file, "N")
+        menu.add_command(label="打开示例 · First Light", command=self.open_example)
         action("打开工程…", self.open_file, "O")
+        menu.add_command(label="导入 MIDI 音符…", command=self.import_midi)
         recent = tk.Menu(menu, tearoff=False)
         paths = projects.recent()
         for path in paths:
@@ -67,8 +77,23 @@ class FileMenu:
         action("保存工程", self.save_file, "S")
         action("另存为…", lambda: self.save_file(True), "Shift+S")
         menu.add_separator()
+        menu.add_command(
+            label="关闭自动混音" if self.doc.get("mix") else "自动混音",
+            command=self.auto_mix,
+            state=(
+                "normal"
+                if any(self.doc[r] for r in ROLES) and not (self.busy or self.preview)
+                else "disabled"
+            ),
+        )
         action("导出多轨 MIDI…", lambda: self.export("mid"), "E")
         menu.add_command(label="导出混音 WAV…", command=lambda: self.export("wav"))
+        menu.add_separator()
+        menu.add_command(
+            label="模型设置 · API Key…", command=lambda: cloud_panel.settings(self)
+        )
+        action("框选乐谱代码…", lambda: cloud_panel.score_code(self), "J")
+        menu.add_command(label="选择整曲", command=self.all)
         if hasattr(self, "popup"):
             self.popup.destroy()
         self.popup = menu
@@ -126,12 +151,14 @@ class FileMenu:
         self.draw()
         return True
 
-    def new_file(self):
+    def open_example(self):
+        from arrangement import demo
+
         if self.may_leave():
             self.load_project(
                 None,
                 dict(
-                    score=project(),
+                    score=demo(),
                     control=0,
                     modern=True,
                     bpm=108,
@@ -139,6 +166,53 @@ class FileMenu:
                     mute=[False] * len(ROLES),
                 ),
             )
+            self.title = "First Light"
+            self.role = 1
+            self.status = "示例工程 · 空格试听"
+            self.fit()
+
+    def new_file(self):
+        if self.may_leave():
+            self.load_project(
+                None,
+                dict(
+                    score=blank_score(),
+                    control=0,
+                    modern=True,
+                    bpm=108,
+                    loop=False,
+                    mute=[False] * len(ROLES),
+                ),
+            )
+
+            self.entry.focus_set()
+
+    def import_midi(self):
+        import midi_import
+
+        if not self.ready_for_file():
+            return
+        name = filedialog.askopenfilename(
+            parent=self.root,
+            title="导入 MIDI 音符",
+            filetypes=[("MIDI", ("*.mid", "*.midi"))],
+        )
+        if not name:
+            return
+        try:
+            data = midi_import.read(name)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(
+                "无法导入 MIDI", str(exc) + " 当前工程已保留。", parent=self.root
+            )
+            return
+        if not self.may_leave():
+            return
+        self.load_project(None, data)
+        self.title = Path(name).stem
+        self.saved = None
+        self.status = "已导入音符和速度 · 不含音色、控制器和弯音"
+        self.draw()
 
     def open_file(self, path=None):
         if not self.ready_for_file():
@@ -178,6 +252,12 @@ class FileMenu:
             self.panel.close()
         self.rack = data.get("rack", {})
         self.doc = data["score"]
+        self.turns = []
+        self.turn_log = {}
+        self.rack_log = {}
+        self.pending_block = None
+        self.entry.delete("1.0", "end")
+        self.entry.edit_reset()
         self.path = path
         self.title = path.stem if path else "未命名"
         self.bpm, self.control, self.modern, self.loop, self.mute = (

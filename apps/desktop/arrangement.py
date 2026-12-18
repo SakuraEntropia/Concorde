@@ -11,7 +11,7 @@ from song_form import AUTO, FREE, generate, legacy
 from session import starter, RequestIssue, ROLES, review
 
 LENGTH = 64
-LABELS = ("主旋律", "对位", "和声", "贝斯", "拨弦", "鼓组")
+LABELS = ("主旋律", "第二轨", "和声", "贝斯", "拨弦", "鼓组")
 
 STYLES = ("电影", "抒情", "电子", "流行")
 # Relative to C4. Close voicings keep the inner voices in the same register.
@@ -27,6 +27,35 @@ CHORDS = {
     "D:min": (2, (2, 5, 9)),
     "E:min": (4, (-1, 4, 7)),
 }
+# Canonical symbols accepted by the native score compiler. Legacy voicings stay intact.
+QUALITIES = {
+    "maj": (0, 4, 7),
+    "min": (0, 3, 7),
+    "dim": (0, 3, 6),
+    "aug": (0, 4, 8),
+    "sus2": (0, 2, 7),
+    "sus4": (0, 5, 7),
+    "maj6": (0, 4, 7, 9),
+    "min6": (0, 3, 7, 9),
+    "7": (0, 4, 7, 10),
+    "maj7": (0, 4, 7, 11),
+    "min7": (0, 3, 7, 10),
+    "hdim7": (0, 3, 6, 10),
+    "dim7": (0, 3, 6, 9),
+    "minmaj7": (0, 3, 7, 11),
+    "9": (0, 4, 7, 10, 14),
+    "maj9": (0, 4, 7, 11, 14),
+    "min9": (0, 3, 7, 10, 14),
+    "min11": (0, 3, 7, 10, 14, 17),
+}
+for letter, base in zip("CDEFGAB", (0, 2, 4, 5, 7, 9, 11)):
+    for accidental, offset in (("", 0), ("#", 1), ("b", -1)):
+        root = (base + offset) % 12
+        for quality, intervals in QUALITIES.items():
+            CHORDS.setdefault(
+                letter + accidental + ":" + quality,
+                (root, tuple(sorted((root + i) % 12 for i in intervals))),
+            )
 PROGRESSIONS = (
     "G:7 C:maj A:min7 G:7 F:maj C:maj D:min G:7 A:min7 F:maj C:maj G:7 F:maj D:min G:7 C:maj",
     "C:maj G:7 A:min7 E:min F:maj C:maj D:min G:7 F:maj G:7 E:min A:min7 F:maj D:min G:7 C:maj",
@@ -101,6 +130,8 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     if "逆行" in text or "reverse" in text.lower():
         seed.reverse()
     partial = span is not None
+    if partial and "N" in doc.get("harmony", []):
+        raise RequestIssue("没有和弦标记。可以手动编辑或连接 AI 改写。")
     form = (
         generate(text, genre, seed)
         if span is None
@@ -235,12 +266,16 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                 add(
                     "upper",
                     beat,
-                    2
-                    if final and j == 2
-                    else 0.5
-                    if (dense and j in (1, 3))
-                    or (role in ("build", "develop", "variation") and j == 3)
-                    else 1,
+                    (
+                        2
+                        if final and j == 2
+                        else (
+                            0.5
+                            if (dense and j in (1, 3))
+                            or (role in ("build", "develop", "variation") and j == 3)
+                            else 1
+                        )
+                    ),
                     p,
                     80 + lift + (6 if j == 0 else -j),
                 )
@@ -259,9 +294,11 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
                     "lower",
                     beat,
                     4 if final else 0.5 if j == 3 and not imitate else 1,
-                    (chord_tone(p - 9, tones) if modern or genre == FREE else 64)
-                    if final
-                    else min(p - 2, answer),
+                    (
+                        (chord_tone(p - 9, tones) if modern or genre == FREE else 64)
+                        if final
+                        else min(p - 2, answer)
+                    ),
                     59 + lift,
                 )
         if rock and not final:

@@ -4,6 +4,10 @@ import array, functools, math, random, struct, subprocess, sys, wave
 from session import ROLES
 from performance import played, pedal_events
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
 RATE = 22050
 PROGRAMS = (0, 71, 48, 33, 25, None)
 
@@ -36,6 +40,15 @@ def tone(pitch, frames, voice):
         (6200, 150, 1.8, 2, 0.34),
         (4500, 40, 9, 3, 0.28),
     )[voice]
+    if np is not None:
+        i = np.arange(frames, dtype=float)
+        signal = (
+            gain
+            * (np.sin(i * w) + level * np.sin(i * w * harmonic))
+            * np.minimum(1, np.minimum(i / attack, (frames - i) / 450))
+            * np.exp(-decay * i / RATE)
+        )
+        return array.array("h", signal.astype("=i2").tobytes())
     return array.array(
         "h",
         (
@@ -50,28 +63,86 @@ def tone(pitch, frames, voice):
     )
 
 
-def render(path, doc, bpm, mute, start=0):
+def context_window(span, length):
+    a, b = span
+    if not 0 <= a < b <= length:
+        raise ValueError("invalid selection")
+    return max(0, int(a // 4) * 4 - 4), min(length, math.ceil(b / 4) * 4 + 4)
+
+
+def render(path, doc, bpm, mute, start=0, end=None):
     def frame(beat):
         return round(beat * 60 * RATE / bpm)
 
     offset = frame(start)
-    mix = array.array("i", [0]) * (frame(doc["lengthQN"]) - offset)
+    end = doc["lengthQN"] if end is None else end
+    if not 0 <= start < end <= doc["lengthQN"]:
+        raise ValueError("invalid render window")
+    count = frame(end) - offset
+    mix = (
+        np.zeros(count, dtype=np.int32)
+        if np is not None
+        else array.array("i", [0]) * count
+    )
+    # The optional native host adds signal analysis and room processing.
+    # Source-only installations still render gain and panning in stereo.
+    stereo = bool(doc.get("mix"))
+    if stereo:
+        import mixing
+
+        channels = (mix, mix.copy() if np is not None else mix[:])
     for i, r in enumerate(ROLES):
         if r not in doc or mute[i]:
             continue
+        if stereo:
+            gains = mixing.balance(doc["mix"].get(r, [0, 0, 0]))
+            mix = (
+                np.zeros(count, dtype=np.int32)
+                if np is not None
+                else array.array("i", [0]) * count
+            )
         for _, at, d, p, v, _ in played(doc, r, internal=True):
-            if at + d <= start:
+            if at + d <= start or at >= end:
                 continue
             pos = frame(at) - offset
             samples = tone(p, frame(at + d) - frame(at), i)
-            for j in range(max(0, -pos), len(samples)):
-                mix[pos + j] += samples[j] * v // 100
-    peak = max(max(mix, default=0), -min(mix, default=0), 30000)
-    data = array.array("h", (s * 30000 // peak for s in mix))
+            lo, hi = max(0, -pos), min(len(samples), count - pos)
+            if hi <= lo:
+                continue
+            if np is not None:
+                mix[pos + lo : pos + hi] += (
+                    np.frombuffer(samples, dtype="=i2")[lo:hi].astype(np.int32)
+                    * v
+                    // 100
+                )
+            else:
+                for j in range(lo, hi):
+                    mix[pos + j] += samples[j] * v // 100
+        if stereo:
+            for ch, gain in zip(channels, gains):
+                if np is not None:
+                    ch += (mix * gain).astype(np.int32)
+                else:
+                    for idx, s in enumerate(mix):
+                        ch[idx] += int(s * gain)
+    if stereo:
+        mix = (
+            np.stack(channels, axis=1).ravel()
+            if np is not None
+            else array.array("i", (s for frame in zip(*channels) for s in frame))
+        )
+    if np is not None:
+        peak = max(int(np.max(np.abs(mix))), 30000)
+        data = array.array(
+            "h", (mix.astype(np.int64) * 30000 // peak).astype("=i2").tobytes()
+        )
+    else:
+        peak = max(max(mix, default=0), -min(mix, default=0), 30000)
+        data = array.array("h", (s * 30000 // peak for s in mix))
     if sys.byteorder == "big":
         data.byteswap()
     with wave.open(str(path), "wb") as f:
-        f.setparams((1, 2, RATE, 0, "NONE", ""))
+        f.setparams((2 if stereo else 1, 2, RATE, 0, "NONE", ""))
         f.writeframes(data.tobytes())
 
 
@@ -85,7 +156,9 @@ def vlq(num):
     return bytes(b)
 
 
-def midi(path, doc, bpm):
+def midi(path, doc, bpm, rack=None):
+    import orchestra
+
     def chunk(tag, data):
         return tag + struct.pack(">I", len(data)) + data
 
@@ -101,10 +174,12 @@ def midi(path, doc, bpm):
         last = tick
     buf += chunk(b"MTrk", tempo + vlq(total - last) + bytes([255, 47, 0]))
     for i, r in enumerate(roles):
-        ch = 9 if r == "drums" else i
+        program = orchestra.selected(rack or {}, r)
+        ch = 9 if program == 128 or (program is None and r == "drums") else i
         body = bytearray([0, 255, 3, len(r)]) + r.encode()
-        if PROGRAMS[i] is not None:
-            body.extend([0, 192 + ch, PROGRAMS[i]])
+        pc = PROGRAMS[i] if program is None else (48 if program == 128 else program)
+        if pc is not None:
+            body.extend([0, 192 + ch, pc])
         events = [
             (round(t * 480), 176 + ch, 64, value) for t, value in pedal_events(doc, r)
         ]

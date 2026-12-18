@@ -1,7 +1,7 @@
 {
   "name": "concorde",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.8.2",
   "engines": { "node": ">=24" },
   "scripts": {
     "install:mac": "python3 scripts/install_macos.py",
