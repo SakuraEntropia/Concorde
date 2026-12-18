@@ -42,6 +42,10 @@ def validate(data):
     require(integer(length, 16, 256) and length % 4 == 0)
     if "sections" not in doc and "genre" not in doc:
         doc.update(legacy(length))
+    if "automation" in doc:
+        import automation
+
+        automation.validate(doc["automation"])
     if "shape" in doc:
         from dynamics import DEFAULT
 
@@ -81,7 +85,7 @@ def validate(data):
             )
             last = b
     require(
-        set(doc) - {"shape", "performance", "keyAreas"}
+        set(doc) - {"automation", "shape", "performance", "keyAreas"}
         == {*ROLES, "harmony", "locks", "lengthQN", "genre", "sections"}
     )
     require(

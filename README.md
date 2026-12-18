@@ -14,7 +14,7 @@ Music as Code · A desktop DAW for developing musical ideas</p>
 
 Concorde 是一款在本机运行的轻量 DAW。你可以输入段落和乐器进出的要求，生成一份可编辑的多轨乐谱。想保留旋律、只改某几小节的鼓，就选中那一段，试听两个版本，再决定用哪一个。
 
-**0.7 桌面原型** · macOS / Windows 源码启动 · 默认离线 · 可选本地模型 · 支持 MIDI 和 WAV 导出
+**0.8 桌面原型** · macOS / Windows 源码启动 · 默认离线 · 可选本地模型 · 支持 MIDI 和 WAV 导出
 
 [![24 小节摇滚工程的六轨音符图。浅绿标出了两次副歌，和声轨只在这两段进入。](docs/examples/rock.svg)](docs/examples/Concorde-Rock.concorde)
 
@@ -29,13 +29,17 @@ Concorde 是一款在本机运行的轻量 DAW。你可以输入段落和乐器�
 ~~~sh
 git clone --filter=blob:none --sparse https://github.com/SakuraEntropia/Concorde.git
 cd Concorde
-git sparse-checkout set apps compiler docs ml research
+git sparse-checkout set apps compiler docs ml research scripts
 npm start
 ~~~
 
 已有源码时，直接在项目根目录运行 `npm start`。也可以在 Windows 双击 `Concorde.bat`，或在 macOS 运行 `./Concorde.command`。如果启动器提示缺少 Tk，在 macOS 运行 `python3 -m tkinter`，Windows 运行 `py -3 -m tkinter`，看能否打开测试窗口。
 
+在 Mac 上可运行 `npm run install:mac` 安装到「应用程序」。更新时先保存工程、退出 Concorde，再从新版源码运行同一命令。[安装要求和更新方式](apps/desktop/README.md#mac-安装与更新)
+
 ### 第一次编曲
+
+首次启动会打开五步新手教程。可以边看边操作，按 Esc 跳过，之后点底栏「教程」重看。
 
 1. 按空格试听内置工程。想从空白开始，选「文件 → 新建空白工程」。
 2. 把「人工掌控」滑到最左，选「不限定类型」。在右侧输入下面这行，按回车。
@@ -52,11 +56,11 @@ npm start
 | 20% 至 80% | 选区内最多 5、4、3、2 轨，包含当前轨 | 逐轨选原版或改稿 |
 | 专业 · 100% | 仅当前轨的选区 | 试听确认后写入 |
 
-### 画出音乐的起伏
+### 在时间轴上画自动化
 
-在普通端，按住鼠标在右侧「张力」区域从左向右画。越高的地方，旋律倾向更高、更密，伴奏也更容易加入。点「调节起伏」可以放大绘制，调整疏密、明暗、留白和律动偏移。点「生成整首」听结果。想比较另一个节奏版本，点击「换一版」。
+六条音轨下方有「张力」和「动机」两个标签。先在张力轨的第 9 小节加一个高点，再在第 13 小节拉回中线。按空格试听，听听乐器怎样从强变弱。切到动机轨，向上画出一段弧线，主旋律就会随之抬高。试试「旁通」，可以暂时关掉一条曲线，保留原来的节点。
 
-试试输入 `17小节配乐，弱起，三连音，副属和弦，呼吸，踏板`。将峰顶分别画在全曲三分之一、三分之二的位置，对比两次生成的旋律与乐器进出。曲线以相对位置保存在工程里，可以撤销。切换到专业端时，局部改写保留现有段落。[参数、例子与边界](apps/desktop/README.md#张力曲线与演奏)
+点空白处加节点，拖动调整，右键删除。点「节点」切到「连画」就能直接画线。两条曲线随工程保存，支持整笔撤销。下次播放和导出会应用这些变化。想让张力参与配器和节奏设计，切到普通端点「生成整首」。[参数、例子与边界](apps/desktop/README.md#自动化轨与演奏)
 
 ### 换个写法
 

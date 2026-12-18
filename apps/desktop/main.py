@@ -1,11 +1,16 @@
 """Concorde desktop workstation. Optional local inference lives in assistant_engine."""
 
-import sys, time, tempfile, tkinter as tk
+import sys
+import time
+import tempfile
+import tkinter as tk
 from tkinter import filedialog, ttk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
 import curve_editor
+import onboarding
+import automation
 import audio
 from app_icon import set_icon
 from orchestration import regions
@@ -39,10 +44,10 @@ def pitch(p):
     return "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split()[p % 12] + str(p // 12 - 1)
 
 
-class Desk(FileMenu, curve_editor.CurveLane):
+class Desk(FileMenu, curve_editor.CurveLane, automation.AutomationLane):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.7   /   First Light")
+        root.title("Concorde 0.8   /   First Light")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -147,6 +152,8 @@ class Desk(FileMenu, curve_editor.CurveLane):
         c.bind("<B1-Motion>", self.motion)
         c.bind("<ButtonRelease-1>", self.release)
         c.bind("<Motion>", self.hover)
+        for seq in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
+            c.bind(seq, self.delete_point)
         root.bind("<Escape>", lambda e: self.cancel())
         c.bind("<MouseWheel>", self.wheel)
         c.bind("<Shift-MouseWheel>", lambda e: self.wheel(e, "pan"))
@@ -286,7 +293,7 @@ class Desk(FileMenu, curve_editor.CurveLane):
         c.create_image(29, 27, image=self.logo)
         self.txt(55, 26, "Concorde", INK, 17, True)
         mark = " ●" if self.dirty else ""
-        self.root.title(f"Concorde 0.7   /   {self.title}{mark}")
+        self.root.title(f"Concorde 0.8   /   {self.title}{mark}")
         self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
         self.button(
             216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
@@ -411,6 +418,7 @@ class Desk(FileMenu, curve_editor.CurveLane):
                     col if not self.mute[j] else MUTED,
                 )
             self.rect(0, y + h - 1, S, 1, EDGE)
+        self.draw_automation()
         self.draw_roll(active, role, color, W, H)
         a, b = self.span
         top, bot = self.top, self.bottom
@@ -674,6 +682,10 @@ class Desk(FileMenu, curve_editor.CurveLane):
         self.button(
             S - 75, H - 23, 73, 21, "看结构", lambda: show_form(self), UP, MINT, 11
         )
+        self.button(
+            S - 135, H - 23, 56, 21, "教程", lambda: onboarding.show(self), UP, INK, 11
+        )
+        onboarding.highlight(self)
         self.cursor = c.create_line(L, 69, L, self.divider, fill="#f0f1f5", width=1)
         self.roll_cursor = c.create_line(
             L, self.top - 23, L, bot, fill="#f0f1f5", width=1
@@ -685,8 +697,12 @@ class Desk(FileMenu, curve_editor.CurveLane):
         return (198 - self.splitter) / 6
 
     @property
-    def divider(self):
+    def track_end(self):
         return 281 - self.splitter
+
+    @property
+    def divider(self):
+        return self.track_end + (88 if self.auto_open else 30)
 
     def fit(self, redraw=True):
         pitches = [
@@ -846,6 +862,12 @@ class Desk(FileMenu, curve_editor.CurveLane):
                 if n not in active[role]:
                     self.rect(x, y + 1, width, max(1, rh - 2), "#663942", r=1)
                     self.rect(x, y + rh / 2, width, 1, RED)
+        if role == "upper" and automation.enabled(active, "motif"):
+            project_note = automation.note_transform(active, role)
+            for _, x, y, width in visible(
+                project_note(n) for n in active[role] if project_note(n)[3] != n[3]
+            ):
+                self.rect(x, y + rh / 2, width, 2, "#c7afff")
         for n, x, y, width in visible(active[role]):
             fc = MINT if active is not self.doc and n not in self.doc[role] else color
             self.rect(
@@ -890,7 +912,7 @@ class Desk(FileMenu, curve_editor.CurveLane):
         )
 
     def hover(self, e):
-        cursor = "hand2" if self.hit(e) else "crosshair" if self.on_curve(e) else ""
+        cursor = "hand2" if self.hit(e) else "crosshair" if self.inside_lane(e) else ""
         if (
             self.split + 14 <= e.x <= self.split + self.sidebar - 14
             and 137 <= e.y <= 163
@@ -922,15 +944,15 @@ class Desk(FileMenu, curve_editor.CurveLane):
             self.drag = ("control",)
             self.slide(e.x)
             return
-        if self.on_curve(e):
-            self.paint_curve(e)
+        if self.inside_lane(e):
+            self.edit_automation(e, True)
             return
         if e.x >= self.split or self.busy:
             return
         if self.divider - 2 <= e.y < self.divider + 5:
             self.drag = ("resize", e.y, self.splitter)
             return
-        if 83 <= e.y < self.divider - 2:
+        if 83 <= e.y < self.track_end:
             self.select_track(int((e.y - 83) // self.lane_height))
             if e.x >= self.left:
                 beat = int((e.x - self.left) / self.w)
@@ -983,8 +1005,8 @@ class Desk(FileMenu, curve_editor.CurveLane):
         if not self.drag:
             return
         kind = self.drag[0]
-        if kind == "curve":
-            self.paint_curve(e)
+        if kind == "automation":
+            self.edit_automation(e)
         elif kind == "control":
             self.slide(e.x)
         elif kind == "resize":
@@ -1001,11 +1023,10 @@ class Desk(FileMenu, curve_editor.CurveLane):
             self.draw()
 
     def release(self, e):
-        if self.drag and self.drag[0] == "curve":
-            self.paint_curve(e)
-            shape = self.drawing
-            self.drawing = self.drag = None
-            curve_editor.apply(self, shape)
+        if self.drag and self.drag[0] == "automation":
+            if self.pencil_mode:
+                self.edit_automation(e)
+            self.finish_automation()
             self.draw()
             return
         if (
@@ -1187,7 +1208,11 @@ class Desk(FileMenu, curve_editor.CurveLane):
         if self.preview or self.busy:
             return
         self.history = text or self.entry.get("1.0", "end-1c").strip()
-        if not self.control and not self.history and (shape or self.doc.get("shape")):
+        if (
+            not self.control
+            and not self.history
+            and (shape or self.doc.get("shape") or self.doc.get("automation"))
+        ):
             self.history = self.doc["genre"] if self.genre == AUTO else self.genre
         self.inline = False
         self.c.focus_set()
@@ -1282,6 +1307,10 @@ class Desk(FileMenu, curve_editor.CurveLane):
         self.commit(candidate, self.message)
 
     def cancel(self):
+        if self.pending_lane is not None:
+            self.pending_lane = self.drag = None
+            self.draw()
+            return
         if self.inline:
             self.inline = False
             self.c.focus_set()
@@ -1460,5 +1489,6 @@ class Desk(FileMenu, curve_editor.CurveLane):
 
 if __name__ == "__main__":
     root = tk.Tk()
-    Desk(root)
+    desk = Desk(root)
+    root.after(240, lambda: onboarding.first_run(desk))
     root.mainloop()

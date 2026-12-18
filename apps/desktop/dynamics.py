@@ -4,6 +4,7 @@ from hashlib import blake2b
 import re
 
 from session import RequestIssue
+import automation
 
 DEFAULT = dict(curve=[], take=0, density=50, light=50, space=50, timing=0)
 PRESETS = {
@@ -26,6 +27,9 @@ def sample(line, x):
 
 def levels(doc, text, form):
     knobs = {**DEFAULT, **doc.get("shape", {})}
+    points = automation.enabled(doc, "tension")
+    if points:
+        knobs["curve"] = [automation.read(points, i / 64) for i in range(65)]
     line = knobs["curve"]
     if not line:
         line = next((v for k, v in PRESETS.items() if k in text), [])
@@ -58,7 +62,11 @@ def levels(doc, text, form):
         for bar in range(a, b):
             pos = (bar - a + 1) / (b - a)
             if line:
-                value = sample(line, bar / (count - 1))
+                value = (
+                    automation.read(points, bar / count)
+                    if points
+                    else sample(line, bar / (count - 1))
+                )
             else:
                 ramp = (
                     pos

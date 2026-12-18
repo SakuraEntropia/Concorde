@@ -1,5 +1,7 @@
 """One deterministic performance map shared by SMF, internal synth and plugins."""
 
+from automation import note_transform
+
 PPQ = 480
 
 
@@ -24,8 +26,9 @@ def played(doc, role, internal=False):
     legato = perf.get("legato", False) and role in ("upper", "lower", "bass")
     sustain = internal and role == "upper" and perf.get("pedal", False)
     notes = []
+    project = note_transform(doc, role)
     for note in doc[role]:
-        n = note.copy()
+        n = project(note)
         # Keep downbeats and the kick as references. Backbeats lag slightly,
         # eighth-note offbeats get a repeatable push/pull within the bar.
         t = n[1]

@@ -69,17 +69,41 @@ def smoke():
             assert m.panel and m.panel.track.current() == 0
             m.panel.close()
             initial = deepcopy(m.doc)
-            x, y, w, h = m.curve_box
-            for event, u, v in [
+            a, t, b, z = m.auto_box
+            click((a + b) / 2, t)
+            assert m.doc["automation"]["tension"]["points"][1] == [0.5, 100]
+            m.c.event_generate("<ButtonPress-1>", x=round((a + b) / 2), y=t)
+            m.c.event_generate("<B1-Motion>", x=round(a + (b - a) * 0.75), y=z)
+            m.c.event_generate("<ButtonRelease-1>", x=round(a + (b - a) * 0.75), y=z)
+            root.update()
+            assert m.doc["automation"]["tension"]["points"][1] == [0.75, 0]
+            m.c.event_generate("<Button-3>", x=round(a + (b - a) * 0.75), y=z)
+            root.update()
+            assert len(m.doc["automation"]["tension"]["points"]) == 2
+            for _ in range(3):
+                m.undo()
+            assert m.doc == initial
+            click(108, m.track_end + 14)
+            click(35, m.track_end + 41)
+            for ev, u, v in [
                 ("<ButtonPress-1>", 0, 1),
-                ("<B1-Motion>", 0.7, 0),
+                ("<B1-Motion>", 0.5, 0),
                 ("<ButtonRelease-1>", 1, 1),
             ]:
-                m.c.event_generate(event, x=round(x + w * u), y=round(y + h * v))
+                m.c.event_generate(
+                    ev, x=round(a + (b - a) * u), y=round(t + (z - t) * v)
+                )
                 root.update()
-            assert (
-                m.doc["shape"]["curve"][45] == 100 and m.doc["shape"]["curve"][0] == 0
-            )
+            assert m.doc["automation"]["motif"]["points"] == [
+                [0, 0],
+                [0.5, 100],
+                [1, 0],
+            ]
+            click(92, m.track_end + 42)
+            assert not m.doc["automation"]["motif"]["enabled"]
+            m.undo()
+            m.toggle_tool()
+            m.choose_lane("tension")
             win = curve_editor.editor(m)
             root.update()
             win.event_generate("<Return>")
@@ -204,11 +228,11 @@ def smoke():
             m.c.event_generate(
                 "<" + ("Command" if MAC else "Control") + "-MouseWheel>",
                 x=310,
-                y=405,
+                y=m.top + 10,
                 delta=120,
             )
             assert m.roll.beats == 12
-            m.c.event_generate("<Alt-MouseWheel>", x=310, y=405, delta=120)
+            m.c.event_generate("<Alt-MouseWheel>", x=310, y=m.top + 10, delta=120)
             assert m.roll.rows < original_rows
             m.fit()
             assert m.roll.beats == 16
@@ -228,6 +252,21 @@ def smoke():
             patch("projects.recent_path", return_value=Path(tmp) / "recent.json"),
             patch("file_menu.messagebox.showerror") as err,
         ):
+            import onboarding
+
+            onboarding.first_run(m)
+            root.update()
+            assert m.guide.winfo_exists()
+            for step in range(5):
+                assert m.guide_step == step
+                m.guide.winfo_children()[0].event_generate(
+                    "<ButtonPress-1>", x=355, y=202
+                )
+                root.update()
+            assert m.guide is None and onboarding.marker().exists()
+            onboarding.first_run(m)
+            assert m.guide is None
+            print("first-run tutorial / timeline automation passed", flush=True)
             dest = Path(tmp) / "编曲.concorde"
             other = Path(tmp) / "copy.concorde"
             slide(0)

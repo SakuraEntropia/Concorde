@@ -1,9 +1,10 @@
 {
   "name": "concorde",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "engines": { "node": ">=24" },
   "scripts": {
+    "install:mac": "python3 scripts/install_macos.py",
     "plugins": "node apps/desktop/start.mjs --install-plugins",
     "start": "node apps/desktop/start.mjs",
     "test": "node --test compiler/compiler.test.mjs compiler/test/theory.test.mjs",

@@ -115,6 +115,8 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
         style = style_for(text)
     out = project()
     out.update(form)
+    if "automation" in doc:
+        out["automation"] = deepcopy(doc["automation"])
     if "shape" in doc and not partial:
         out["shape"] = deepcopy(doc["shape"])
     if partial and "keyAreas" in doc:

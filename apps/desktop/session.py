@@ -87,6 +87,7 @@ def score_packet(doc, modern):
         plan["partWriting"] = features(doc)
         plan["keyAreas"] = doc.get("keyAreas", [])
         plan["shape"] = doc.get("shape", {})
+        plan["automation"] = doc.get("automation", {})
 
         plan["orchestration"] = facts(doc)
 

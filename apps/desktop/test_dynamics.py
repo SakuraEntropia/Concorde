@@ -5,7 +5,7 @@ from copy import deepcopy
 from statistics import mean
 
 from arrangement import material, project, arrange, STYLES
-from curve_editor import stroke
+from automation import pencil, read
 from dynamics import DEFAULT, sample
 from session import ROLES
 from performance import played, pedal_events
@@ -115,11 +115,10 @@ class Expression(unittest.TestCase):
         self.assertNotEqual(a["upper"], b["upper"])
 
     def test_stroke_in_both_directions_and_performance(self):
-        line = [0] * 65
-        stroke(line, (64, 100), (0, 0))
-        self.assertEqual(line[32], 50)
-        stroke(line, (15, 44), (15, 83))
-        self.assertEqual(line[15], 83)
+        line = pencil([], (1, 100), (0, 0))
+        self.assertEqual(read(line, 0.5), 50)
+        line = pencil(line, (15 / 64, 44), (15 / 64, 83))
+        self.assertEqual(read(line, 15 / 64), 83)
         d = material(project(), "配乐 8小节 弱起 踏板 律动偏移 连奏")
         old = deepcopy(d)
         n = played(d, "upper")

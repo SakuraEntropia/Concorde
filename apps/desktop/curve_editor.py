@@ -1,81 +1,19 @@
-"""A normalized, project-local tension lane with single-stroke undo."""
+"""Sidebar shortcuts and performance settings for the arrangement."""
 
+import automation
 import tkinter as tk
 from tkinter import ttk
 from copy import deepcopy
-from dynamics import DEFAULT, PRESETS, clamp, sample
+from dynamics import DEFAULT, PRESETS
 
 MINT = "#7de3c2"
 BG = "#171a20"
 DIM = "#94a2b7"
 
 
-def values(shape):
-    return shape.get("curve") or [
-        sample([32, 52, 44, 78, 95, 36], i / 64) for i in range(65)
-    ]
-
-
-def point(x, y, box):
-    a, b, w, h = box
-    return clamp(round(64 * (x - a) / w), 0, 64), clamp(round(100 * (1 - (y - b) / h)))
-
-
-def stroke(line, start, stop):
-    i, v = start
-    j, u = stop
-    if i > j:
-        i, j, v, u = j, i, u, v
-    if i == j:
-        line[i] = stop[1]
-    else:
-        for k in range(i, j + 1):
-            line[k] = round(v + (u - v) * (k - i) / (j - i))
-
-
-def plot(canvas, box, shape, active=None):
-    x, y, w, h = box
-    canvas.create_rectangle(x, y, x + w, y + h, fill="#11151b", outline="#323d49")
-    arr = values(shape)
-    coords = [(x + w * i / 64, y + h * (1 - v / 100)) for i, v in enumerate(arr)]
-    canvas.create_polygon(
-        [(x, y + h), *coords, (x + w, y + h)],
-        fill="#1b3639" if shape.get("curve") else "#252b35",
-    )
-    for k in range(1, 8):
-        a = x + w * k / 8
-        canvas.create_line(a, y, a, y + h, fill="#35404b")
-    canvas.create_line(x, y + h / 2, x + w, y + h / 2, fill="#47535e", dash=(2, 5))
-    canvas.create_line(*coords, fill=MINT if shape.get("curve") else DIM, width=2)
-    if active is not None:
-        a, b = coords[active]
-        canvas.create_oval(a - 4, b - 4, a + 4, b + 4, outline=BG, fill=MINT)
-
-
-def apply(desk, shape):
-    if desk.busy or desk.preview:
-        return
-    doc = deepcopy(desk.doc)
-    if shape == DEFAULT:
-        doc.pop("shape", None)
-    else:
-        doc["shape"] = deepcopy(shape)
-    if desk.doc != doc:
-        desk.message = "已记下起伏和写法，生成整首时生效。"
-        desk.commit(doc, "已设置 · 下次生成生效")
-
-
 class CurveLane:
-    drawing = None
-
     def lane(self, s, width):
-        shape = self.drawing or self.doc.get("shape", DEFAULT)
-        self.curve_box = (s + 18, 197, width - 36, 42)
-        active = self.drag[1][0] if self.drag and self.drag[0] == "curve" else None
-        title = "张力 · 拖动画线" if not shape["curve"] else "自绘张力"
-        if active is not None:
-            title = f"进度 {round(active * 100 / 64)}%   张力 {shape['curve'][active]}"
-        self.txt(s + 18, 180, title, MINT if shape["curve"] else DIM, 11, True)
+        self.txt(s + 18, 180, "这次怎么写？", "#edf0f6", 14, True)
         self.button(
             s + width - 170, 168, 72, 23, "换一版", self.another, "#292f38", MINT, 11
         )
@@ -84,29 +22,32 @@ class CurveLane:
             168,
             74,
             23,
-            "调节起伏",
+            "演奏设置",
             lambda: editor(self),
             "#292f38",
             MINT,
             11,
         )
-        plot(self.c, self.curve_box, shape, active)
-
-    def on_curve(self, e):
-        if self.control or self.busy or self.preview or self.inline:
-            return False
-        x, y, w, h = self.curve_box
-        return x <= e.x <= x + w and y <= e.y <= y + h
-
-    def paint_curve(self, e):
-        p = point(e.x, e.y, self.curve_box)
-        if self.drawing is None:
-            self.drawing = deepcopy(self.doc.get("shape", DEFAULT))
-            self.drawing["curve"] = values(self.drawing)
-            self.drag = ("curve", p)
-        stroke(self.drawing["curve"], self.drag[1], p)
-        self.drag = ("curve", p)
-        self.draw()
+        for j, key in enumerate(automation.LANES):
+            item = automation.lane(self.doc, key)
+            state = (
+                ("旁通" if not item["enabled"] else f"{len(item['points'])} 点")
+                if item["points"]
+                else "自动"
+            )
+            label = automation.LANES[key] + "   ·   " + state + "   ↙"
+            w = (width - 44) / 2
+            self.button(
+                s + 18 + j * (w + 8),
+                200,
+                w,
+                36,
+                label,
+                lambda k=key: self.choose_lane(k),
+                "#252c36",
+                automation.COLORS[key],
+                12,
+            )
 
     def another(self):
         if self.busy or self.preview:
@@ -126,47 +67,20 @@ def editor(desk):
     win.resizable(False, False)
     win.grab_set()
     shape = deepcopy(desk.doc.get("shape", DEFAULT))
-    canvas = tk.Canvas(
-        win, width=620, height=230, bg=BG, highlightthickness=0, cursor="crosshair"
-    )
-    canvas.pack(padx=12, pady=6)
-    box = (38, 44, 554, 151)
-    last = None
+    preset = None
+    tk.Label(win, text="张力预设", bg=BG, fg=MINT).pack(pady=(16, 4))
+    info = tk.StringVar(value="保留当前自动化")
+    tk.Label(win, textvariable=info, bg=BG, fg=DIM).pack(pady=(0, 8))
 
-    def show():
-        canvas.delete("all")
-        title = (
-            "张力曲线 · 拖动绘制" if shape["curve"] else "自动跟随曲式 · 灰线为绘制参考"
-        )
-        if last:
-            title += f"     {round(last[0] * 100 / 64)}%  /  {last[1]}"
-        canvas.create_text(38, 21, text=title, anchor="w", fill=MINT)
-        plot(canvas, box, shape, last[0] if last else None)
-        for y, t in [(48, "强"), (192, "弱")]:
-            canvas.create_text(19, y, text=t, fill=DIM)
-        for j, t in enumerate(["开始", "25%", "50%", "75%", "结束"]):
-            canvas.create_text(38 + 554 * j / 4, 214, text=t, fill=DIM)
+    def choose(name):
+        nonlocal preset
+        preset = name
+        info.set("应用后将替换张力轨 · " + name)
 
-    def drag(e, begin=False):
-        nonlocal last
-        p = point(e.x, e.y, box)
-        shape["curve"] = values(shape)
-        stroke(shape["curve"], p if begin else last or p, p)
-        last = p
-        show()
-
-    def choose(line):
-        nonlocal last
-        last = None
-        shape["curve"] = [sample(line, i / 64) for i in range(65)] if line else []
-        show()
-
-    canvas.bind("<Button-1>", lambda e: drag(e, True))
-    canvas.bind("<B1-Motion>", drag)
     row = tk.Frame(win, bg=BG)
     row.pack()
-    for name, line in {"自动": [], **PRESETS}.items():
-        ttk.Button(row, text=name, width=10, command=lambda v=line: choose(v)).pack(
+    for name in ["自动", *PRESETS]:
+        ttk.Button(row, text=name, width=10, command=lambda v=name: choose(v)).pack(
             side="left", padx=3
         )
     scales = {}
@@ -187,7 +101,7 @@ def editor(desk):
         tk.Label(lane, textvariable=val, width=4, bg=BG, fg=MINT).pack(side="left")
     tk.Label(
         win,
-        text="时间从左到右，按新曲长度缩放。设置只在下次生成整首时应用。",
+        text="张力轨影响下次播放。疏密、明暗、留白和律动在生成整首时生效。",
         bg=BG,
         fg=DIM,
     ).pack(pady=6)
@@ -198,17 +112,32 @@ def editor(desk):
         for k, v in scales.items():
             shape[k] = v.get()
         win.destroy()
-        apply(desk, shape)
+        d = deepcopy(desk.doc)
+        if shape != DEFAULT:
+            d["shape"] = shape
+        else:
+            d.pop("shape", None)
+        if preset is not None:
+            arr = PRESETS.get(preset, [])
+            d = automation.save_lane(
+                d,
+                "tension",
+                {
+                    "enabled": True,
+                    "points": [[i / (len(arr) - 1), v] for i, v in enumerate(arr)],
+                },
+            )
+        if d != desk.doc:
+            desk.commit(d, "已更新设置 · 重新生成时应用写作参数")
 
     def reset():
-        choose([])
+        choose("自动")
         shape["take"] = 0
         for k, v in scales.items():
             v.set(DEFAULT[k])
 
-    for title, fn in (("全部重置", reset), ("取消", win.destroy), ("应用设置", save)):
+    for title, fn in (("重置本页", reset), ("取消", win.destroy), ("应用设置", save)):
         ttk.Button(bottom, text=title, command=fn, width=14).pack(side="left", padx=6)
     win.bind("<Escape>", lambda e: win.destroy())
     win.bind("<Return>", lambda e: save())
-    show()
     return win
