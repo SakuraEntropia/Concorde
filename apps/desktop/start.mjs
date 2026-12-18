@@ -1,7 +1,11 @@
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const main=fileURLToPath(new URL('./main.py',import.meta.url));
-const commands=process.platform==='win32'?[['py','-3'],['python']]:[['python3']];
+// Several Python distributions may coexist. Probe for Tk before choosing one.
+const commands=process.platform==='win32'
+  ? [['py','-3'],['python'],['python3']]
+  : [['python3'],['/Library/Frameworks/Python.framework/Versions/Current/bin/python3'],
+     ['/usr/local/bin/python3'],['/opt/homebrew/bin/python3']];
 for (const [cmd,...flags] of commands) {
   const probe=spawnSync(cmd,[...flags,'-c','import tkinter,sys; assert sys.version_info >= (3,10)']);
   if (probe.status!==0)continue;
