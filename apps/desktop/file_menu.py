@@ -174,6 +174,7 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.reset_monitor()
         if self.panel:
             self.panel.close()
         self.rack = data.get("rack", {})

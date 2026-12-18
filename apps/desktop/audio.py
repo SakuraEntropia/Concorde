@@ -141,10 +141,11 @@ class Output:
             self.player = None
 
     def start(self, path, loop):
-        self.stop()
         if sys.platform == "win32":
             import winsound
 
+            # An asynchronous request replaces our previous sound. Explicitly
+            # stopping first blocks Tk while Windows drains the previous buffer.
             winsound.PlaySound(
                 str(path),
                 winsound.SND_FILENAME
@@ -153,4 +154,5 @@ class Output:
                 | (winsound.SND_LOOP if loop else 0),
             )
         else:
+            self.stop()
             self.player = subprocess.Popen(["/usr/bin/afplay", str(path)])
