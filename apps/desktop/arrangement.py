@@ -4,6 +4,7 @@ from copy import deepcopy
 from hashlib import blake2b
 
 import dynamics
+from edit_contract import TrackIssue
 import intent as musical
 import phrase_plan
 import orchestration
@@ -500,6 +501,8 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False
         out["harmony"][:protected // 4] = doc["harmony"][:protected // 4]
         try:
             contract.verify(doc, out)
+        except TrackIssue as exc:
+            raise RequestIssue(str(exc)) from exc
         except ValueError as exc:
             raise RequestIssue("无法同时满足编配要求和保护范围。") from exc
     changed = [r for r in tracks if doc[r] != out[r]]

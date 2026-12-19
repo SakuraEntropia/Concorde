@@ -48,6 +48,9 @@ def directives(text, form, *, intent=None):
                 if role != "upper":
                     set_rule(role, 0, length, False)
         for role, action, value in intent.cues:
+            if action == "required":
+                # No fixed window. The final score must contain this part.
+                continue
             if action in ("enter", "exit", "muteFirst", "muteBar", "onlyFirst"):
                 at = (value - 1) * 4
                 if at >= length:

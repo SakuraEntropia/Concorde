@@ -6,6 +6,7 @@ import tempfile, threading, unittest
 from unittest.mock import patch
 import wave
 import audio, projects, deepseek as ds, midi_import, edit_contract as ec
+import intent
 from arrangement import project
 from session import RequestIssue, ROLES
 from test_cloud import Stub, DRAFT
@@ -82,6 +83,70 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ds.apply(d, ds.decode(tail), 0, "upper", (0, 64), PROMPT, "配乐")
         ds.apply(d, ds.decode(tail), 0, "upper", (0, 64), PROMPT + "末尾留白。", "配乐")
+
+    def test_first_onset_is_required_inside_the_specified_bar(self):
+        d = seed()
+        score = ds.decode(DRAFT)
+        for role, name in zip(ROLES, ("钢琴", "副旋律", "弦乐", "贝斯", "吉他", "鼓组")):
+            with self.subTest(role=role):
+                contract = intent.parse(f"4小节配乐，{name}第3小节进入").contract()
+                for starts in ([], [7.5, 8], [12], [13, 7]):
+                    score[role] = [[f"n{i}", t, 1, 60, 80, 0] for i, t in enumerate(starts)]
+                    with self.assertRaisesRegex(ValueError, "第3小节"):
+                        contract.verify(d, score)
+                for t in (8, 11.5):
+                    score[role] = [["n", t, 1, 60, 80, 0]]
+                    contract.verify(d, score)
+
+    def test_required_track_survives_plan_and_intent_round_trip(self):
+        parsed = intent.parse("4小节配乐，前两小节无鼓，鼓组必须出现")
+        contract = intent.Intent.from_packet(parsed.packet()).contract()
+        with self.assertRaisesRegex(ec.TrackIssue, "鼓组"):
+            contract.merge({"forbidden": ["drums"]})
+        contract = contract.merge({"forbidden": ["bass"]})
+        song = ds.decode(DRAFT)
+        with self.assertRaisesRegex(ec.TrackIssue, "鼓组"):
+            contract.verify(seed(), song)
+        song["drums"] = [["drum", 12, 1, 36, 80, 0]]
+        contract.verify(seed(), song)
+
+    def test_cloud_accompaniment_restores_the_original_melody(self):
+        source = seed()
+        accompaniment = dict(SCORE, tracks={"keys": [[0, 4, 60, 75], [8, 2, 64, 70]]})
+        for phrase in ("保留旋律", "保留主旋律"):
+            with self.subTest(phrase=phrase):
+                song = compose(source, f"写8小节配乐，{phrase}，添加伴奏", Stub(accompaniment))
+                self.assertEqual(song["upper"], seed()["upper"])
+                self.assertTrue(song["keys"])
+                self.assertEqual(source, seed())
+
+    def test_missing_entry_rejected_but_silence_alone_is_allowed(self):
+        source = seed()
+        client = Stub(DRAFT)
+        with self.assertRaisesRegex(RequestIssue, "鼓组.*第3小节"):
+            compose(source, "4小节配乐，第3小节鼓组进入", client)
+        self.assertIn("第3小节", client.calls[2]["messages"][-1]["content"])
+        self.assertEqual(source, seed())
+        song = compose(source, "4小节配乐，前两小节无鼓", Stub(DRAFT))
+        self.assertFalse(song["drums"])
+        with self.assertRaisesRegex(RequestIssue, "弦乐"):
+            compose(source, "4小节配乐，必须出现弦乐", Stub(DRAFT))
+
+    def test_corrected_drum_entry_can_be_accepted(self):
+        class Repair(Stub):
+            def call(self, payload):
+                if len(self.calls) == 2:
+                    self.calls.append(payload)
+                    fixed = deepcopy(DRAFT)
+                    fixed["bars"][2] += " D=36:2"
+                    return fixed
+                return super().call(payload)
+
+        client = Repair(DRAFT)
+        song = compose(seed(), "4小节配乐，第3小节鼓组进入", client)
+        self.assertEqual(len(client.calls), 4)
+        self.assertIn("第3小节", client.calls[2]["messages"][-1]["content"])
+        self.assertEqual(song["drums"][0][1], 8)
 
     def test_invalid_repaired_and_exact_edit(self):
         class Repair(Stub):

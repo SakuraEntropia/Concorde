@@ -7,6 +7,14 @@ from fractions import Fraction
 from session import ROLES
 
 NUM = r"[0-9零一二两三四五六七八九十]+"
+TRACK_NAMES = {
+    "upper": "钢琴（主旋律）", "lower": "副旋律（第二轨）", "keys": "弦乐（和声轨）",
+    "bass": "贝斯", "pluck": "吉他（拨弦轨）", "drums": "鼓组",
+}
+
+
+class TrackIssue(ValueError):
+    """A track constraint the model can repair, safe to show after retries."""
 
 
 def number(s):
@@ -48,9 +56,15 @@ class Contract:
     keepLead: bool = False
     noDrumsFirstBars: int = 0
     requireLastBar: bool = False
+    # (track, one-based first bar). None requires a note anywhere in the song.
+    requiredEntries: tuple = ()
 
     def packet(self):
-        return asdict(self)
+        data = asdict(self)
+        # These local checks are already sent as intent.cues. Keep the existing
+        # model constraints format (and previous requests) stable.
+        del data["requiredEntries"]
+        return data
 
     def merge(self, suggestion):
         if not suggestion:
@@ -68,6 +82,10 @@ class Contract:
             raise ValueError("invalid preserveFirstBars")
         if total and self.totalBars and total != self.totalBars:
             raise ValueError("respect user totalBars")
+        for role, bar in self.requiredEntries:
+            if role in banned:
+                when = f"在第{bar}小节首次进入" if bar else "在全曲中至少出现一次"
+                raise TrackIssue(f"{TRACK_NAMES[role]}必须{when}，请取消对该轨的禁用。")
         return replace(
             self,
             totalBars=self.totalBars or total,
@@ -97,10 +115,21 @@ class Contract:
     def verify(self, src, d):
         if self.totalBars is not None and d["lengthQN"] != self.totalBars * 4:
             raise ValueError(f"expected {self.totalBars} bars, got {d['lengthQN']//4}")
+        for role, bar in self.requiredEntries:
+            first = min((n[1] for n in d[role]), default=None)
+            name = TRACK_NAMES[role]
+            if bar is None:
+                if first is None:
+                    raise TrackIssue(f"{name}全曲未发声，请加入该轨音符或取消必须出现的要求。")
+            elif first is None or not 4 * (bar - 1) <= first < 4 * bar:
+                actual = (
+                    "全曲未发声" if first is None else f"实际在第{int(first // 4) + 1}小节起音"
+                )
+                raise TrackIssue(f"{name}应在第{bar}小节首次进入，{actual}。请调整该轨首次起音。")
         stop = self.preserveFirstBars * 4
         for r in ROLES:
             if r in self.forbidden and d[r]:
-                raise ValueError(f"remove forbidden track {r}")
+                raise TrackIssue(f"{TRACK_NAMES[r]}已全曲禁用，请移除该轨音符或取消禁用。")
             if self.keepLead and r == "upper" and src[r] != d[r]:
                 raise ValueError("lead must stay unchanged")
             if stop and [n for n in src[r] if n[1] < stop] != [
@@ -123,7 +152,7 @@ class Contract:
         if self.noDrumsFirstBars and any(
             n[1] < 4 * self.noDrumsFirstBars for n in d["drums"]
         ):
-            raise ValueError(f"no drums before bar {self.noDrumsFirstBars+1}")
+            raise TrackIssue(f"鼓组前{self.noDrumsFirstBars}小节应静音，请移除这段的鼓组音符。")
         if self.requireLastBar and not any(
             n[1] + n[2] > d["lengthQN"] - 4 for r in ROLES for n in d[r]
         ):
@@ -180,7 +209,11 @@ def from_request(text):
         first,
         tuple(sorted(banned)),
         single,
-        bool(re.search(r"保留主旋律|主旋律(?:完全)?不变", q)),
+        bool(re.search(
+            r"(?<![不别勿])(?<!不要)(?<!无需)(?<!不用)(?<!不必)保留(?:原来的|原有的?)?"
+            r"(?:主旋律|旋律(?=$|[，。；,;！？!?]|并|再|加|生成|编配|不变|原样|只改|重写|修改))"
+            r"|主旋律(?:完全)?不变", q,
+        )),
         intro,
         fill,
     )

@@ -203,7 +203,8 @@ def validate(d):
 
 
 def apply(doc, d, control, role, span, request, genre, contract=None):
-    contract = contract or ec.from_request(request)
+    if contract is None:
+        contract = ec.from_request(request) if control else musical.parse(request, genre).contract()
     if control:
         require(doc["lengthQN"] == d["lengthQN"], "keep full length")
         a, b = span
@@ -334,6 +335,8 @@ def generate(
             "小节或段名。enter 首次进入，exit 退出，muteFirst 前几小节静音，muteBar 指定小节静音，onlyFirst 和 "
             "onlyLast 限定开头或结尾独奏，onlyIn 只在该段演奏，enterIn 在该段进入。"
         )
+        if any(action == "required" for _, action, _ in intent.cues):
+            info["intentGuide"] += "required 表示该轨全曲至少一次起音，不指定小节。"
     compose_prompt = SYSTEM.split("只返回 JSON")[0] + harness.BLOCK if local else SYSTEM
     messages = [
         dict(role="system", content=harness.PLAN),
@@ -342,6 +345,7 @@ def generate(
     candidate = None
     plan = None
     questions = {}
+    track_error = None
     with harness.ScoreLoop(messages) as loop:
         while True:
             task = loop.read()
@@ -428,6 +432,7 @@ def generate(
                     d = apply(
                         doc, decode(res), control, role, span, request, genre, contract
                     )
+                    track_error = None
                 real = deepcopy(d)
                 for r in ROLES:
                     real[r] = played(d, r)
@@ -464,6 +469,8 @@ def generate(
                 IndexError,
                 OverflowError,
             ) as e:
+                if isinstance(e, ec.TrackIssue):
+                    track_error = str(e)
                 feedback = {
                     "format": str(e)[:120] or "invalid score",
                     "questions": questions,
@@ -490,4 +497,6 @@ def generate(
                     ],
                 )
             )
+    if track_error:
+        raise RequestIssue(f"{track_error}原工程已保留。")
     raise RequestIssue("复核未通过，原工程已保留。")

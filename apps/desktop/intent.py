@@ -92,10 +92,14 @@ class Intent:
             if role not in ROLES or not (
                 action in NUMERIC_CUES and type(value) is int and 1 <= value <= (self.bars or 64)
                 or action in SECTION_CUES and isinstance(value, str) and len(value) <= 20
+                or action == "required" and value == ""
             ):
                 raise RequestIssue("乐器进出位置超出乐曲范围。")
             if role in self.forbidden and action not in ("muteFirst", "muteBar", "exit"):
-                raise RequestIssue("同一轨道同时要求禁用和进入。")
+                when = f"第{value}小节首次进入" if action == "enter" else "必须出现"
+                raise RequestIssue(
+                    f"{ec.TRACK_NAMES[role]}已全曲禁用，无法同时满足「{when}」。请取消禁用或移除演奏要求。"
+                )
 
     def packet(self):
         data = asdict(self)
@@ -156,6 +160,10 @@ class Intent:
         return ec.Contract(
             self.bars, self.preserveFirstBars, self.forbidden, self.singleLine,
             self.keepLead, intro, self.requireLastBar,
+            requiredEntries=tuple(
+                (r, value if action == "enter" else None)
+                for r, action, value in self.cues if action in ("enter", "required")
+            ),
         )
 
     def tokens(self):
@@ -275,31 +283,52 @@ def _parameters(text):
 
 def _tracks(text):
     cues, banned = set(), set()
-    # Consume complete windows first. A local negative must never mute a whole track.
-    for role, alias in ALIASES.items():
-        who = f"(?:{alias})"
-        bar = r"(?:从第?|在第?|第)(\d+)小节(?:开始|起)?，?"
-        enter = "进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打"
-        leave = "退出|离开|停奏|停止|撤掉|退场"
-        mute = "(?:没有|不要|不用|不带|无|别|不|禁用|禁止|禁|去掉|去除|取消|移除|no)(?:再|用|加入|加|打|出现|有|任何)*"
-        for action, pattern in (
-            ("muteFirst", rf"前(\d+)小节，?{mute}{who}"),
-            ("muteFirst", rf"{who}前(\d+)小节(?:静音|不响|不进|不出现)"),
-            ("muteBar", rf"第(\d+)小节，?{mute}{who}"),
-            ("onlyFirst", rf"前(\d+)小节，?(?:只留|只有|只要|只用){who}"),
-            ("enter", rf"{bar}(?:让)?(?:{who}(?:{enter})|(?:{enter}){who})"),
-            ("exit", rf"{bar}(?:让)?(?:{who}(?:{leave})|(?:{leave}){who})"),
-            ("enter", rf"{who}，?{bar}(?:{enter})"),
-            ("exit", rf"{who}，?{bar}(?:{leave})"),
-        ):
+    bar = r"(?:从第?|在第?|第)(\d+)小节(?:开始|起)?，?"
+    must = r"(?<!不)(?:必须|务必)(?:要)?"
+    enter = (
+        rf"(?:{must})?(?:首次|第一次)?"
+        r"(?:进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打)"
+    )
+    leave = "退出|离开|停奏|停止|撤掉|退场"
+    mute = "(?:没有|不要|不用|不带|无|别|不能|不|禁用|禁止|禁|去掉|去除|取消|移除|no)(?:再|用|加入|加|打|出现|有|任何)*"
+
+    def consume_windows(text, role, patterns):
+        for action, pattern in patterns:
             def consume(match):
                 n = int(match[1])
                 op = "muteFirst" if action == "muteBar" and n == 1 else action
                 cues.add((role, op, n))
                 return "，"
             text = re.sub(pattern, consume, text)
-        if re.search(rf"{mute}{who}", text):
+        return text
+
+    # Bind explicit bar + instrument pairs for ALL roles before allowing a
+    # preceding instrument to supply the subject of a bare "第 N 小节进入".
+    for role, alias in ALIASES.items():
+        who = f"(?:{alias})"
+        text = consume_windows(text, role, (
+            ("muteFirst", rf"前(\d+)小节，?{mute}{who}"),
+            ("muteFirst", rf"{who}前(\d+)小节(?:静音|不响|不进|不出现)"),
+            ("muteBar", rf"第(\d+)小节，?{mute}{who}"),
+            ("onlyFirst", rf"前(\d+)小节，?(?:只留|只有|只要|只用){who}"),
+            ("enter", rf"{bar}(?:让)?(?:{who}{enter}|{enter}{who})"),
+            ("exit", rf"{bar}(?:让)?(?:{who}(?:{leave})|(?:{leave}){who})"),
+        ))
+    for role, alias in ALIASES.items():
+        who = f"(?:{alias})"
+        # Across a comma only a standalone subject can carry over.
+        subject = rf"(?:{who}(?:必须|务必)?|(?:^|(?<=，)){who}，)"
+        text = consume_windows(text, role, (
+            ("enter", rf"{subject}{bar}{enter}"),
+            ("exit", rf"{subject}{bar}(?:{leave})"),
+        ))
+        if re.search(rf"{mute}{who}|{who}(?:全程|全曲)?(?:禁用|禁止出现)", text):
             banned.add(role)
+        if re.search(
+            rf"{must}(?:出现|有|加入|使用|包含|进){who}|{who}{must}(?:出现|进入|加入|发声|演奏)",
+            text,
+        ):
+            cues.add((role, "required", ""))
         if re.search(rf"(?:开头|前奏)(?:只留|只有|只要|只用){who}", text):
             cues.add((role, "onlyFirst", 1))
         if re.search(rf"(?:结尾|最后|尾声)(?:只留|只有|只要|只用){who}", text):
@@ -309,12 +338,20 @@ def _tracks(text):
         for match in re.finditer(rf"(?:^|，)([^，]{{1,20}}?)(?:才进|才加入|才响){who}", text):
             cues.add((role, "enterIn", match[1]))
     # "首次进入" already entails silence before that bar.
-    for role, op, n in tuple(cues):
+    for role, op, n in sorted(cues):
         if op == "enter":
-            for cue in tuple(cues):
-                if cue[:2] == (role, "muteFirst"):
-                    if cue[2] >= n:
-                        raise RequestIssue("首次进入与静音范围冲突。")
+            for cue in sorted(cues):
+                if cue[0] != role:
+                    continue
+                _, other, at = cue
+                if (
+                    other == "muteFirst" and at >= n or other == "muteBar" and at == n
+                    or other == "exit" and at <= n or other == "enter" and at != n
+                ):
+                    raise RequestIssue(
+                        f"{ec.TRACK_NAMES[role]}第{n}小节首次进入与其他进出要求冲突，请调整进入或静音范围。"
+                    )
+                if other in ("muteFirst", "required"):
                     cues.remove(cue)
     return text, tuple(sorted(cues)), banned
 

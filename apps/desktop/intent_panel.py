@@ -52,7 +52,7 @@ def edit(desk):
     actions = dict(
         enter="第{}小节进入", exit="第{}小节退出", muteFirst="前{}小节静音",
         muteBar="第{}小节静音", onlyFirst="前{}小节独奏", onlyLast="结尾独奏",
-        onlyIn="只在{}演奏", enterIn="在{}进入",
+        onlyIn="只在{}演奏", enterIn="在{}进入", required="必须出现",
     )
     details = [f"{s} {n} 小节" for s, n in parsed.sections]
     details.extend(parsed.techniques)

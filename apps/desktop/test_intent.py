@@ -75,6 +75,55 @@ class IntentTests(unittest.TestCase):
         self.assertTrue(any(16 <= n[1] < 24 for n in song["drums"]))
         self.assertFalse(any(12 <= n[1] < 16 or n[1] >= 24 for n in song["drums"]))
 
+    def test_instrument_does_not_steal_a_later_clause(self):
+        song = self.equivalent(
+            "8小节配乐，开头只有钢琴，第5小节加入弦乐",
+            "8小节配乐，开头只有钢琴，弦乐第5小节进入",
+        )
+        self.assertEqual([r for r in ROLES if any(n[1] < 4 for n in song[r])], ["upper"])
+        self.assertTrue(16 <= min(n[1] for n in song["keys"]) < 20)
+        self.assertEqual(
+            intent.parse("开头只有钢琴，第5小节撤掉弦乐").cues,
+            (("keys", "exit", 5), ("upper", "onlyFirst", 1)),
+        )
+        for text in ("鼓组，从第3小节进入", "第三小节必须进鼓", "第3小节鼓组首次进入",
+                     "鼓组必须在第3小节首次进入", "第3小节首次加入鼓组"):
+            with self.subTest(text=text):
+                self.assertEqual(intent.parse(text).cues, (("drums", "enter", 3),))
+
+    def test_keep_melody_preserves_events_while_adding_accompaniment(self):
+        source = project(True)
+        original = deepcopy(source)
+        self.assertTrue(source["upper"])
+        for phrase in ("保留旋律", "保留主旋律"):
+            edit, _ = harness.record(
+                None, source, f"16小节配乐，{phrase}，生成伴奏", "upper",
+                (0, source["lengthQN"]), True, 0, AUTO, 108,
+            )
+            self.assertEqual(edit.score["upper"], original["upper"])
+            self.assertTrue(edit.score["keys"])
+            self.assertEqual(source, original)
+        for text in ("保留副旋律", "不要保留旋律", "仅保留旋律的节奏", "保留旋律走向"):
+            self.assertFalse(intent.parse(text).keepLead, text)
+        self.assertTrue(intent.parse("保留旋律只改伴奏").keepLead)
+        self.assertFalse(intent.parse("保留旋律", partial=True).keepLead)
+
+    def test_required_tracks_conflict_before_model_call(self):
+        for text, role, when in (
+            ("全程无鼓，第3小节加入鼓", "鼓组", "第3小节"),
+            ("必须出现弦乐，禁用弦乐", "弦乐", "全曲"),
+            ("全曲禁止鼓组，鼓组必须出现", "鼓组", "全曲"),
+            ("前四小节无鼓，第三小节必须进鼓", "鼓组", "第3小节"),
+        ):
+            with self.subTest(text=text):
+                client = Stub(DRAFT)
+                with self.assertRaises(RequestIssue) as caught:
+                    record(text, client)
+                self.assertIn(role, str(caught.exception))
+                self.assertIn(when, str(caught.exception))
+                self.assertRegex(str(caught.exception), "取消|调整|修改|移除")
+                self.assertFalse(client.calls)
+
     def test_named_sections_and_techniques(self):
         score = self.equivalent(
             "配乐，雾港3小节 → 追逐5小节 → 黎明2小节，三连音，弱起",

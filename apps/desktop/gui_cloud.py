@@ -1,5 +1,6 @@
 """Offline GUI test. Only synthetic credentials and fake model transport."""
 
+import gc
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -56,6 +57,9 @@ def smoke():
         panel.settings(desk)
         btn("清除并断开")
         assert desk.cloud is None
+        # Collect the settings dialogs' Tk variables here on the UI thread,
+        # before the first composition worker starts.
+        gc.collect()
         desk.new_file()
         assert not any(desk.doc[r] for r in ROLES)
         assert not desk.entry.get("1.0", "end-1c")
@@ -184,10 +188,22 @@ def smoke():
         with patch("file_menu.messagebox.askyesnocancel", return_value=False):
             desk.new_file()
         before = desk.snapshot()
-        desk.entry.insert("1.0", "八小节电影配乐，速度120，密度高，连奏，前三小节无鼓")
-        desk.file_menu()
-        desk.popup.unpost()
-        desk.popup.invoke("解析音乐意图…")
+
+        def open_intent(text):
+            desk.entry.delete("1.0", "end")
+            desk.entry.insert("1.0", text)
+            # A native Windows popup waits for a mouse selection. Invoke the
+            # real menu command directly without posting the popup.
+            with patch.object(tk.Menu, "tk_popup"):
+                desk.file_menu()
+            desk.popup.invoke("解析音乐意图…")
+
+        open_intent("8小节配乐，开头只有钢琴，第5小节加入弦乐，必须出现鼓组")
+        details = get(lambda x: isinstance(x, ttk.Label) and "鼓组必须出现" in x["text"])
+        assert "主旋律前1小节独奏" in details["text"] and "和声第5小节进入" in details["text"]
+        btn("取消")
+        assert desk.snapshot() == before
+        open_intent("八小节电影配乐，速度120，密度高，连奏，前三小节无鼓")
         density = get(lambda x: x.winfo_name() == "density")
         assert density.get() == "85"
         density.delete(0, "end")
