@@ -1,0 +1,303 @@
+{
+  "raw_text": "使用半音下行的低音线，弦乐采用 Tremolo，第8小节加入小二度不协和，最后使用 Half Cadence，保留主旋律。",
+  "scene": {
+    "type": "影视",
+    "source": "rule",
+    "characters": [],
+    "shots": [],
+    "emotions": [],
+    "purpose": [],
+    "ending": "最后使用 Half Cadence",
+    "restrictions": [
+      "保留主旋律"
+    ]
+  },
+  "narrative_events": [
+    {
+      "text": "使用半音下行的低音线",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "弦乐采用 Tremolo",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "第8小节加入小二度不协和",
+      "kind": "action",
+      "start": 15.555555555555557,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "最后使用 Half Cadence",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "保留主旋律",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    }
+  ],
+  "global_settings": {
+    "genre": "配乐"
+  },
+  "bpm": 108,
+  "bars": 16,
+  "time_markers": [
+    {
+      "target_seconds": 15.555555555555557,
+      "target_tick": 13440,
+      "bar": 8,
+      "bar_seconds": 15.555555555555555,
+      "deviation": -1.7763568394002505e-15,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    }
+  ],
+  "music_concepts": [
+    "chromatic_descent",
+    "tremolo",
+    "minor_second_dissonance",
+    "half_cadence",
+    "preserve_lead"
+  ],
+  "accepted_suggestions": [
+    "term:chromatic_descent:0",
+    "term:tremolo:0",
+    "term:minor_second_dissonance:0",
+    "term:half_cadence:0",
+    "term:preserve_lead:0"
+  ],
+  "rejected_suggestions": [],
+  "locked_parameters": {},
+  "timeline_events": [
+    {
+      "id": "term:chromatic_descent:0",
+      "origin": "explicit",
+      "source": "confirmed",
+      "label": "一点点下沉",
+      "reason": "使用半音下行的低音线",
+      "alternatives": [
+        "chromatic_descent"
+      ],
+      "confirmed": true,
+      "concept_id": "chromatic_descent",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 48,
+        "velocity": 78,
+        "duration": 240
+      },
+      "start": 0,
+      "end": 1.1111111111111112,
+      "track": "bass",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 48,
+        "velocity": 78,
+        "duration": 240,
+        "start": 0,
+        "end": 1.1111111111111112,
+        "track": "bass"
+      }
+    },
+    {
+      "id": "term:tremolo:0",
+      "origin": "explicit",
+      "source": "confirmed",
+      "label": "快速反复拉奏",
+      "reason": "弦乐采用 Tremolo",
+      "alternatives": [
+        "tremolo"
+      ],
+      "confirmed": true,
+      "concept_id": "tremolo",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 68,
+        "duration": 60
+      },
+      "start": 0,
+      "end": 2.2222222222222223,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 67,
+        "velocity": 68,
+        "duration": 60,
+        "start": 0,
+        "end": 2.2222222222222223,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "term:minor_second_dissonance:0",
+      "origin": "explicit",
+      "source": "confirmed",
+      "label": "心里一凉",
+      "reason": "第8小节加入小二度不协和",
+      "alternatives": [
+        "minor_second_dissonance"
+      ],
+      "confirmed": true,
+      "concept_id": "minor_second_dissonance",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 59,
+        "velocity": 86,
+        "duration": 360,
+        "interval": 1
+      },
+      "start": 15.555555555555557,
+      "end": 16.111111111111114,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 59,
+        "velocity": 86,
+        "duration": 360,
+        "interval": 1,
+        "start": 15.555555555555557,
+        "end": 16.111111111111114,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "term:half_cadence:0",
+      "origin": "explicit",
+      "source": "confirmed",
+      "label": "最后不要有结束的感觉",
+      "reason": "最后使用 Half Cadence",
+      "alternatives": [
+        "half_cadence"
+      ],
+      "confirmed": true,
+      "concept_id": "half_cadence",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "function": "V",
+        "velocity": 68
+      },
+      "start": 33.333333333333336,
+      "end": 35.55555555555556,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "function": "V",
+        "velocity": 68,
+        "start": 33.333333333333336,
+        "end": 35.55555555555556,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "term:preserve_lead:0",
+      "origin": "explicit",
+      "source": "confirmed",
+      "label": "锁住主旋律",
+      "reason": "保留主旋律",
+      "alternatives": [
+        "preserve_lead"
+      ],
+      "confirmed": true,
+      "concept_id": "preserve_lead",
+      "execution_level": "DIRECT",
+      "parameters": {},
+      "start": 0,
+      "end": 35.55555555555556,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "start": 0,
+        "end": 35.55555555555556,
+        "track": "all"
+      }
+    }
+  ],
+  "track_constraints": {
+    "cues": [],
+    "forbidden": [],
+    "locked_notes": [],
+    "protected_bars": 0,
+    "inferred_entries": []
+  },
+  "hard_constraints": [],
+  "soft_preferences": [],
+  "base_intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  },
+  "execution_capabilities": {
+    "chromatic_descent": "CONSTRAINED",
+    "tremolo": "APPROXIMATE",
+    "minor_second_dissonance": "CONSTRAINED",
+    "half_cadence": "APPROXIMATE",
+    "preserve_lead": "DIRECT"
+  },
+  "warnings": [
+    "未指定长度，采用 16 小节"
+  ],
+  "meter": "4/4",
+  "ppq": 480,
+  "schema": "concorde.music-ir/1",
+  "intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": true,
+    "singleLine": false,
+    "requireLastBar": false
+  }
+}

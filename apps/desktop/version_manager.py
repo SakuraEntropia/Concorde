@@ -121,7 +121,7 @@ def validate_graph(data):
         )
         require(
             isinstance(settings, dict)
-            and set(settings)
+            and set(settings) - {"music_ir"}
             == {"schema", "control", "bpm", "modern", "loop", "mute", "trackLocks"}
         )
         snapshot = unpack(refs, objects)
@@ -146,6 +146,7 @@ def changes(before, after):
         ("rack", "插件"),
         ("mute", "静音"),
         ("trackLocks", "锁轨"),
+        ("music_ir", "卡点方案"),
         ("loop", "循环"),
         ("modern", "风格"),
         ("control", "改写范围"),
@@ -177,6 +178,7 @@ def normalized(data):
         },
         "rack": data.get("rack", {}),
         "trackLocks": data.get("trackLocks", []),
+        **({"music_ir": data["music_ir"]} if "music_ir" in data else {}),
     }
 
 

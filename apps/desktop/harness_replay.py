@@ -7,6 +7,8 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import threading
+from datetime import datetime, timezone
+from time import perf_counter
 
 from assistant_engine import compose
 import deepseek
@@ -102,6 +104,20 @@ def _execute(client, inputs, cancel, progress):
     legacy = "intent" not in inputs
     intent = None if legacy else musical.Intent.from_packet(inputs["intent"])
     contract = _contract(inputs, intent)
+    scene = None
+    if "cue_phrases" in inputs and (inputs["cue_phrases"] is not True
+                                    or "music_ir" not in inputs or client is None):
+        raise RequestIssue("卡点乐句模式只适用于本地 7B 卡点配乐。")
+    if "music_ir" in inputs:
+        from music_ir import MusicIR
+        ir = MusicIR.from_packet(inputs["music_ir"])
+        scene = ir.compile()
+        if (control or block is not None or inputs.get("suggest") or scene.checked() != intent
+                or tuple(inputs["span"]) != (0, doc["lengthQN"])
+                or inputs["bpm"] != ir.bpm or ir.track_constraints["locked_notes"] != doc["locks"]
+                or (client is not None and (inputs.get("engine") != local_midi.ENGINE
+                                            or not local_midi.is_v3(client.model)))):
+            raise RequestIssue("卡点记录、生成引擎与已确认的音乐意图不一致")
     if client is None:
         edit = compose(
             *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy,
@@ -110,7 +126,7 @@ def _execute(client, inputs, cancel, progress):
     elif inputs.get("engine") == local_midi.ENGINE:
         import midi_composer
 
-        edit = midi_composer.generate(client, inputs, intent, cancel, progress, contract=contract)
+        edit = midi_composer.generate(client, inputs, intent, cancel, progress, contract=contract, scene=scene)
     else:
         edit = deepseek.generate(
             client,
@@ -128,6 +144,11 @@ def _execute(client, inputs, cancel, progress):
             legacy=legacy,
             contract=contract,
         )
+    if scene is not None:
+        if client is None:
+            from music_render import apply_windows
+            apply_windows(doc, edit.score, scene, inputs["modern"])
+        _project(inputs, edit.score)
     if not _partial(doc, control, block, inputs.get("suggest", False)):
         edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
     elif "mix" in doc:
@@ -150,13 +171,21 @@ def _result(edit, run):
     )
 
 
-def _same_source(doc, intent, previous):
+def _same_source(doc, intent, previous, music_ir=None):
     """Keep an unchanged offline draft from becoming its own new seed motif."""
     if (
-        not previous or previous["schema"] != SCHEMA or previous["model"] is not None
+        not previous or previous["schema"] != SCHEMA
         or previous["kept"] or previous["input"]["control"]
         or previous["result"]["scoreSha256"] != _digest(doc)
     ):
+        return False
+    if music_ir is not None:
+        # A rule/7B comparison must start with the same motif. A new scene or
+        # new protection request must use the current project instead.
+        prior = previous["input"].get("music_ir")
+        if prior is None or prior["raw_text"] != music_ir.raw_text:
+            return False
+    elif previous["model"] is not None:
         return False
     # A new arrangement or a protection request should start from the current
     # score. Repeating the same arrangement with knob edits is a comparison.
@@ -186,9 +215,17 @@ def record(
     previous=None,
     critic=False,
     suggest=False,
+    music_ir=None,
+    seed=None,
+    cue_phrases=False,
 ):
     """Return an Edit and a detached run. None selects the rule-only composer."""
     local = getattr(client, "local_midi", False) is True
+    if music_ir is not None:
+        if client is not None and (not local or not local_midi.is_v3(client.model)):
+            raise RequestIssue("卡点配乐仅支持纯规则或本地 7B。")
+        started = perf_counter()
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if suggest and not local:
         raise RequestIssue("请先选择本地 Concorde MIDI 模型。")
     if client is None and block is not None:
@@ -218,7 +255,8 @@ def record(
         intent = intent or musical.parse(prompt, AUTO if partial else genre, partial=partial)
         if cloud and not partial:
             request = musical.cloud_request(prompt)
-    if not partial and not recorder and _same_source(doc, intent, previous):
+    if (not partial and (not recorder or music_ir is not None)
+            and _same_source(doc, intent, previous, music_ir)):
         doc = previous["input"]["doc"]
         span = (0, doc["lengthQN"])
     if intent.bpm is not None and not partial:
@@ -240,6 +278,10 @@ def record(
         history=deepcopy(history) if cloud else [],
         instruments={str(i): name for i, name in instruments.items()},
     )
+    if music_ir is not None:
+        inputs["music_ir"] = music_ir.packet()
+    if cue_phrases:
+        inputs["cue_phrases"] = True
     if local:
         inputs.update(engine=local_midi.ENGINE, suggest=bool(suggest))
     elif cloud:
@@ -249,6 +291,16 @@ def record(
     elif references:
         inputs["references"] = references
     edit = _execute(recorder, inputs, cancel or threading.Event(), progress)
+    if music_ir is not None:
+        inputs["generation"] = dict(
+            engine="concorde.midi.lora/7b" if local else "concorde.rules/1",
+            model=recorder.model if local else None,
+            sha256=local_midi.checksum(recorder.model) if local else None,
+            runtime=recorder.calls[0]["response"].get("runtime") if local else None,
+            scope="upper-at-cues" if cue_phrases else "song",
+            started_utc=timestamp, elapsed_seconds=round(perf_counter() - started, 4),
+            seed=seed, jobs=sum(len(c["request"]["jobs"]) for c in recorder.calls) if local else 0,
+        )
     run = dict(
         schema=SCHEMA,
         model=recorder.model if recorder else None,
@@ -307,11 +359,21 @@ def _check(run):
     _project(data, data["doc"])
     local = data.get("engine") == local_midi.ENGINE
     if local:
-        if (run["model"] not in tuple(local_midi.MODELS.values()) or run["schema"] != SCHEMA
+        if (not (run["model"] == local_midi.MODEL or local_midi.is_v3(run["model"])) or run["schema"] != SCHEMA
                 or type(data.get("suggest")) is not bool or "agent" in data):
             raise ReplayError("本地 MIDI 模型记录不兼容。")
     elif "engine" in data or "suggest" in data:
         raise ReplayError("无法识别生成引擎。")
+    if "generation" in data or (local and "music_ir" in data):
+        meta = data.get("generation", {})
+        if (not isinstance(meta, dict) or "music_ir" not in data or meta.get("model") != run["model"]
+                or meta.get("engine") != ("concorde.midi.lora/7b" if local else "concorde.rules/1")
+                or meta.get("sha256") != (local_midi.checksum(run["model"]) if local else None)
+                or meta.get("scope", "song") != ("upper-at-cues" if data.get("cue_phrases") else "song")
+                or any(c["response"].get("runtime") != meta.get("runtime") for c in run["calls"])
+                or meta.get("jobs") != sum(len(c["request"]["jobs"]) for c in run["calls"])
+                or run["kept"]):
+            raise ReplayError("卡点引擎标识或推理记录不一致。")
     max_calls = 64 if local else (5 if data.get("agent", {}).get("critic") is True else 4)
     a, b = data["span"]
     block = data["block"]
@@ -388,7 +450,10 @@ def read(path):
 def replay_project(path):
     run = read(path)
     edit = replay(run)
-    return _project(run["input"], edit.score)
+    project = _project(run["input"], edit.score)
+    if "music_ir" in run["input"]:
+        project["music_ir"] = deepcopy(run["input"]["music_ir"])
+    return project
 
 
 def main():

@@ -1,0 +1,375 @@
+{
+  "raw_text": "女主发现男主一直在骗她，前10秒有对白，第14秒镜头切到戒指，我希望这里突然让人心里一凉，最后留一点悬念。16小节，108 BPM。",
+  "scene": {
+    "type": "短剧",
+    "source": "rule",
+    "characters": [
+      "女主",
+      "男主"
+    ],
+    "shots": [
+      "第14秒镜头切到戒指"
+    ],
+    "emotions": [
+      "我希望这里突然让人心里一凉",
+      "最后留一点悬念"
+    ],
+    "purpose": [
+      "女主发现男主一直在骗她",
+      "我希望这里突然让人心里一凉"
+    ],
+    "ending": "最后留一点悬念",
+    "restrictions": []
+  },
+  "narrative_events": [
+    {
+      "text": "女主发现男主一直在骗她",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "前10秒有对白",
+      "kind": "dialogue",
+      "start": 0,
+      "end": 10.0,
+      "source": "explicit"
+    },
+    {
+      "text": "第14秒镜头切到戒指",
+      "kind": "shot",
+      "start": 14.0,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "我希望这里突然让人心里一凉",
+      "kind": "emotion",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "最后留一点悬念",
+      "kind": "emotion",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "16小节",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "108 BPM",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    }
+  ],
+  "global_settings": {
+    "genre": "配乐"
+  },
+  "bpm": 108,
+  "bars": 16,
+  "time_markers": [
+    {
+      "target_seconds": 10.0,
+      "target_tick": 8640,
+      "bar": 5,
+      "bar_seconds": 8.88888888888889,
+      "deviation": -1.1111111111111107,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    },
+    {
+      "target_seconds": 14.0,
+      "target_tick": 12096,
+      "bar": 7,
+      "bar_seconds": 13.333333333333334,
+      "deviation": -0.6666666666666661,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    }
+  ],
+  "music_concepts": [
+    "dialogue_underscoring",
+    "sparse_texture",
+    "general_pause",
+    "hit_point",
+    "minor_second_dissonance",
+    "half_cadence"
+  ],
+  "accepted_suggestions": [
+    "dialogue:0",
+    "sparse",
+    "pause",
+    "hit:0",
+    "cold",
+    "ending"
+  ],
+  "rejected_suggestions": [],
+  "locked_parameters": {},
+  "timeline_events": [
+    {
+      "id": "dialogue:0",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让音乐给人物对白让出空间",
+      "reason": "对白区间压低伴奏力度",
+      "alternatives": [
+        "dialogue_underscoring"
+      ],
+      "confirmed": true,
+      "concept_id": "dialogue_underscoring",
+      "execution_level": "DIRECT",
+      "parameters": {
+        "velocity": 48
+      },
+      "start": 0,
+      "end": 10.0,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "velocity": 48,
+        "start": 0,
+        "end": 10.0,
+        "track": "all"
+      }
+    },
+    {
+      "id": "sparse",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "少弹一些，让声音更干净",
+      "reason": "用全曲密度和留白控制背景",
+      "alternatives": [
+        "sparse_texture",
+        "register_separation",
+        "underscoring"
+      ],
+      "confirmed": true,
+      "concept_id": "sparse_texture",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "density": 30,
+        "space": 75
+      },
+      "start": 0,
+      "end": 35.55555555555556,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "density": 30,
+        "space": 75,
+        "start": 0,
+        "end": 35.55555555555556,
+        "track": "all"
+      }
+    },
+    {
+      "id": "pause",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "反转前让观众屏住呼吸",
+      "reason": "在强调点前留出半拍空白",
+      "alternatives": [
+        "general_pause",
+        "rhythmic_dropout"
+      ],
+      "confirmed": true,
+      "concept_id": "general_pause",
+      "execution_level": "DIRECT",
+      "parameters": {},
+      "start": 13.722222222222221,
+      "end": 14.0,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "start": 13.722222222222221,
+        "end": 14.0,
+        "track": "all"
+      }
+    },
+    {
+      "id": "hit:0",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让这一刻落在画面上",
+      "reason": "第14秒镜头切到戒指",
+      "alternatives": [
+        "hit_point"
+      ],
+      "confirmed": true,
+      "concept_id": "hit_point",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "start": 14.0,
+      "end": 14.555555555555555,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180,
+        "start": 14.0,
+        "end": 14.555555555555555,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "cold",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "戒指出现时让人心里一凉",
+      "reason": "用相邻双音制造短暂摩擦",
+      "alternatives": [
+        "minor_second_dissonance",
+        "chromatic_descent",
+        "stinger",
+        "tritone"
+      ],
+      "confirmed": true,
+      "concept_id": "minor_second_dissonance",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 59,
+        "velocity": 86,
+        "duration": 360,
+        "interval": 1
+      },
+      "start": 14.0,
+      "end": 14.555555555555555,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 59,
+        "velocity": 86,
+        "duration": 360,
+        "interval": 1,
+        "start": 14.0,
+        "end": 14.555555555555555,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "ending",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让结尾保留未解开的疑问",
+      "reason": "末小节用属和弦代替稳定收束",
+      "alternatives": [
+        "half_cadence",
+        "delayed_resolution",
+        "abrupt_cutoff",
+        "drone",
+        "unresolved_dominant"
+      ],
+      "confirmed": true,
+      "concept_id": "half_cadence",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "function": "V",
+        "velocity": 68
+      },
+      "start": 33.333333333333336,
+      "end": 35.55555555555556,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "function": "V",
+        "velocity": 68,
+        "start": 33.333333333333336,
+        "end": 35.55555555555556,
+        "track": "keys"
+      }
+    }
+  ],
+  "track_constraints": {
+    "cues": [],
+    "forbidden": [],
+    "locked_notes": [],
+    "protected_bars": 0,
+    "inferred_entries": []
+  },
+  "hard_constraints": [],
+  "soft_preferences": [
+    "我希望这里突然让人心里一凉",
+    "最后留一点悬念"
+  ],
+  "base_intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  },
+  "execution_capabilities": {
+    "dialogue_underscoring": "DIRECT",
+    "sparse_texture": "APPROXIMATE",
+    "general_pause": "DIRECT",
+    "hit_point": "CONSTRAINED",
+    "minor_second_dissonance": "CONSTRAINED",
+    "half_cadence": "APPROXIMATE"
+  },
+  "warnings": [],
+  "meter": "4/4",
+  "ppq": 480,
+  "schema": "concorde.music-ir/1",
+  "intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": 30,
+    "light": null,
+    "space": 75,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  }
+}

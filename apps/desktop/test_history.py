@@ -44,6 +44,23 @@ def plugin():
 
 
 class History(unittest.TestCase):
+    def test_scene_cards_survive_compaction_without_changing_earlier_versions(self):
+        from music_translator import translate
+        original = state()
+        graph = VersionGraph.open(original)
+        root = graph.head
+        plan = translate("纪录片，第12秒开始旁白，第24秒进鼓。", project=original["score"])
+        current = dict(original, music_ir=plan.packet())
+        leaf = graph.ensure(current)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scene.concorde"
+            projects.save(path, graph.document(current))
+            restored = projects.read(path)
+        self.assertEqual(restored["music_ir"], plan.packet())
+        reopened = VersionGraph.open(restored)
+        self.assertNotIn("music_ir", reopened.state(root))
+        self.assertEqual(reopened.state(leaf)["music_ir"], plan.packet())
+
     def test_recovery_notice_leaves_copies_unopened(self):
         for count in (0, 2):
             desk = HistorySession()

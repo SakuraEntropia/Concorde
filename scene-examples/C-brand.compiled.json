@@ -1,0 +1,280 @@
+{
+  "engine": "concorde.rules/1",
+  "model_version": null,
+  "applied": {
+    "intent": {
+      "schema": "concorde.intent/1",
+      "genre": "配乐",
+      "bars": 16,
+      "bpm": 108,
+      "density": 30,
+      "light": null,
+      "space": 75,
+      "timing": null,
+      "tension": null,
+      "legato": null,
+      "pedal": null,
+      "syncopation": null,
+      "ornament": null,
+      "techniques": [],
+      "sections": [],
+      "cues": [],
+      "forbidden": [],
+      "preserveFirstBars": 0,
+      "keepLead": false,
+      "singleLine": false,
+      "requireLastBar": false
+    },
+    "intent_cards": [
+      "sparse"
+    ],
+    "events": [
+      {
+        "id": "dialogue:0",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让音乐给人物对白让出空间",
+        "reason": "对白区间压低伴奏力度",
+        "alternatives": [
+          "dialogue_underscoring"
+        ],
+        "confirmed": true,
+        "concept_id": "dialogue_underscoring",
+        "execution_level": "DIRECT",
+        "parameters": {
+          "velocity": 48
+        },
+        "start": 0,
+        "end": 4.0,
+        "track": "all",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "velocity": 48,
+          "start": 0,
+          "end": 4.0,
+          "track": "all"
+        },
+        "target_seconds": 0,
+        "target_tick": 0,
+        "bar": 1,
+        "bar_seconds": 0.0,
+        "deviation": 0.0,
+        "actual_tick": null,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 3456
+      },
+      {
+        "id": "hit:0",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让这一刻落在画面上",
+        "reason": "第6秒产品出现",
+        "alternatives": [
+          "hit_point"
+        ],
+        "confirmed": true,
+        "concept_id": "hit_point",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180
+        },
+        "start": 6.0,
+        "end": 6.555555555555555,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180,
+          "start": 6.0,
+          "end": 6.555555555555555,
+          "track": "keys"
+        },
+        "target_seconds": 6.0,
+        "target_tick": 5184,
+        "bar": 4,
+        "bar_seconds": 6.666666666666667,
+        "deviation": 0.666666666666667,
+        "actual_tick": 5184,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 5664
+      },
+      {
+        "id": "brand",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让人记住产品亮相的瞬间",
+        "reason": "用两个短音形成声音标志",
+        "alternatives": [
+          "stinger"
+        ],
+        "confirmed": true,
+        "concept_id": "stinger",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 72,
+          "velocity": 106,
+          "duration": 120,
+          "interval": 5
+        },
+        "start": 6.0,
+        "end": 6.555555555555555,
+        "track": "pluck",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 72,
+          "velocity": 106,
+          "duration": 120,
+          "interval": 5,
+          "start": 6.0,
+          "end": 6.555555555555555,
+          "track": "pluck"
+        },
+        "target_seconds": 6.0,
+        "target_tick": 5184,
+        "bar": 4,
+        "bar_seconds": 6.666666666666667,
+        "deviation": 0.666666666666667,
+        "actual_tick": 5184,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 5664
+      },
+      {
+        "id": "button",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "最后一下干净收住",
+        "reason": "末拍强调后切断余音",
+        "alternatives": [
+          "button_ending"
+        ],
+        "confirmed": true,
+        "concept_id": "button_ending",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 72,
+          "velocity": 112,
+          "duration": 240
+        },
+        "start": 35.0,
+        "end": 35.55555555555556,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 72,
+          "velocity": 112,
+          "duration": 240,
+          "start": 35.0,
+          "end": 35.55555555555556,
+          "track": "keys"
+        },
+        "target_seconds": 35.0,
+        "target_tick": 30240,
+        "bar": 16,
+        "bar_seconds": 33.333333333333336,
+        "deviation": -1.6666666666666643,
+        "actual_tick": 30240,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 30720
+      }
+    ],
+    "first_notes": {
+      "upper": 0.0,
+      "lower": 12,
+      "keys": 2,
+      "bass": 6,
+      "pluck": 6,
+      "drums": 16
+    }
+  },
+  "unexecuted": [],
+  "validation": {
+    "project": true,
+    "contract": true,
+    "review": true,
+    "warnings": [
+      "未指定长度，采用 16 小节"
+    ]
+  },
+  "elapsed": 0.1887910999939777,
+  "conditions": [
+    {
+      "technique": "dialogue_underscoring",
+      "category": "影视配乐 Film Scoring",
+      "id": "dialogue:0",
+      "start_tick": 0,
+      "end_tick": 3456,
+      "track": "all",
+      "parameters": {
+        "velocity": 48
+      },
+      "locked": false
+    },
+    {
+      "technique": "sparse_texture",
+      "category": "织体 Texture",
+      "id": "sparse",
+      "start_tick": 0,
+      "end_tick": 30720,
+      "track": "all",
+      "parameters": {
+        "density": 30,
+        "space": 75
+      },
+      "locked": false
+    },
+    {
+      "technique": "hit_point",
+      "category": "影视配乐 Film Scoring",
+      "id": "hit:0",
+      "start_tick": 5184,
+      "end_tick": 5664,
+      "track": "keys",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "locked": false
+    },
+    {
+      "technique": "stinger",
+      "category": "影视配乐 Film Scoring",
+      "id": "brand",
+      "start_tick": 5184,
+      "end_tick": 5664,
+      "track": "pluck",
+      "parameters": {
+        "pitch": 72,
+        "velocity": 106,
+        "duration": 120,
+        "interval": 5
+      },
+      "locked": false
+    },
+    {
+      "technique": "button_ending",
+      "category": "影视配乐 Film Scoring",
+      "id": "button",
+      "start_tick": 30240,
+      "end_tick": 30720,
+      "track": "keys",
+      "parameters": {
+        "pitch": 72,
+        "velocity": 112,
+        "duration": 240
+      },
+      "locked": false
+    }
+  ]
+}

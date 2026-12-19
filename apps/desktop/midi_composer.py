@@ -73,7 +73,7 @@ def active(cancel):
 def wire(job, model):
     """Only v2 sees a low-resolution copy. Preserve native timestamps even on v2."""
     q = json.loads(job["prompt"])
-    if model == local_midi.MODELS["v3"]:
+    if local_midi.is_v3(model):
         # The desk exposes six roles. Do not invent 10 tracks by duplicating them.
         layout = [[i + 1, program] for i, program in enumerate((0, 33, 128, 40, 48, 25))]
         return dict(job, prompt=pack({"task": "score", "bpm": q["bpm"], "ppq": PPQ,
@@ -97,14 +97,15 @@ def wire(job, model):
     return batch
 
 
-def infer(client, jobs, cancel, progress, title):
+def infer(client, jobs, cancel, progress, title, *, batch_size=80):
     check(0 < len(jobs) <= 4096)
     answers = []
-    for offset in range(0, len(jobs), 80):
+    for offset in range(0, len(jobs), batch_size):
         active(cancel)
-        batch = [wire(job, client.model) for job in jobs[offset:offset+80]]
+        batch = [wire(job, client.model) for job in jobs[offset:offset+batch_size]]
         if progress is not None:
-            progress.put(f"{client.model} · {title} {offset // 80 + 1}/{(len(jobs) + 79) // 80}")
+            label = client.model.split("@")[0]
+            progress.put(f"{label} · {title} {offset // batch_size + 1}/{math.ceil(len(jobs)/batch_size)}")
         res = client.call({"jobs": batch}, cancel=cancel, progress=progress)
         active(cancel)
         check(isinstance(res, dict) and res.get("sha256") == local_midi.checksum(client.model))
@@ -242,40 +243,72 @@ def pitches(doc, role, note, fixed, literal):
     return {pitch} | {p for p in range(low, high+1) if p % 12 in {v % 12 for v in tones}}
 
 
-def arrange(client, inputs, intent, cancel, progress, *, contract=None):
+def cue_ranges(scene, first, stop):
+    """Return non-overlapping ticks from two beats before to six after each confirmed hit."""
+    ranges = []
+    for hit in sorted(e["target_tick"] for e in scene.events if e["concept_id"] == "hit_point"):
+        a, b = max(first, hit - 2*PPQ), min(stop, hit + 6*PPQ)
+        if a >= b:
+            continue
+        if ranges and a < ranges[-1][1]:
+            ranges[-1] = (ranges[-1][0], max(b, ranges[-1][1]))
+        else:
+            ranges.append((a, b))
+    if not ranges:
+        raise RequestIssue("卡点乐句需要勾选重音卡片，或改用本地 7B 整曲生成。")
+    return ranges
+
+
+def arrange(client, inputs, intent, cancel, progress, *, contract=None, scene=None):
     doc, control, focus = inputs["doc"], inputs["control"], inputs["role"]
     span = tuple(inputs["span"])
     draft = Edit(*arrangement.arrange(doc, intent, focus, span, inputs["modern"],
                                       control, inputs["genre"], contract=contract))
     score = draft.score
+    caps = []
+    if scene is not None:
+        from music_render import apply_windows
+        # Write exact sync points once. They become immutable context for the decoder.
+        apply_windows(doc, score, scene, inputs["modern"])
+        caps = [event for event in scene.events if event["concept_id"] == "dialogue_underscoring"]
     contract = contract or intent.contract()
     locked = {lock["id"] for lock in doc["locks"]}
     first, stop = span if control else (contract.preserveFirstBars * 4, score["lengthQN"])
     fixed = anchors(score)
+    focused = inputs.get("cue_phrases", False)
+    ranges = (cue_ranges(scene, tick(first), tick(stop)) if focused
+              else [(tick(first), tick(stop))])
     jobs, groups = [], []
     # Use the arranger for form, rhythmic scaffold, instrumentation and hard motifs.
     # Decode all writable voices. Protected notes never appear as decoder slots.
-    for role in arrangement.scope(control, focus):
+    for role in (("upper",) if focused else arrangement.scope(control, focus)):
         if role == "upper" and contract.keepLead:
             continue
         notes = [n for n in score[role] if n[0] not in locked and not n[5]
+                 and not (scene is not None and n[0].startswith("spot:"))
                  and first <= n[1] and n[1] + n[2] <= stop + 1e-9]
         literal = bool({"倒影", "模仿", "逆行", "赋格"} & set(intent.techniques))
         if role == "bass" and "持续低音" in intent.techniques:
             literal = True
-        for a, b in spans([notes], tick(first), tick(stop), 12):
-            rows = [n for n in notes if a <= tick(n[1]) < b]
+        windows = ((a, b, right) for left, right in ranges
+                   for a, b in spans([notes], left, right, 12))
+        for a, b, right in windows:
+            rows = [n for n in notes if a <= tick(n[1]) < b and tick(n[1]+n[2]) <= right]
             if not rows:
                 continue
             options = [pitches(score, role, n, fixed, literal) for n in rows]
             job = slot_job(score, role, inputs["bpm"], a, b, rows, options)
             for slot, n in zip(job["slots"], rows):
-                slot[4] = sorted({max(1, min(127, n[4]+k)) for k in (-6, -3, 0, 3, 6)})
+                maximum = min((e["parameters"]["velocity"] for e in caps
+                               if e["track"] in ("all", role)
+                               and e["target_tick"] <= tick(n[1]) < e["end_tick"]), default=127)
+                slot[4] = sorted({max(1, min(maximum, n[4]+k)) for k in (-6, -3, 0, 3, 6)})
             jobs.append(job)
             groups.append(rows)
     if not jobs:
         raise RequestIssue("没有可供模型写作的音符，请扩大选区或检查锁定范围。")
-    result = infer(client, jobs, cancel, progress, "按声部写谱")
+    result = infer(client, jobs, cancel, progress, "卡点主旋律" if focused else "按声部写谱",
+                   batch_size=max(4, math.ceil(len(jobs)/64)) if scene is not None else 80)
     for rows, (_, generated) in zip(groups, result):
         for note, row in zip(rows, generated):
             note[3:5] = [row[2], row[4]]
@@ -293,11 +326,12 @@ def arrange(client, inputs, intent, cancel, progress, *, contract=None):
     deepseek.validate(score)
     check(review(score, inputs["modern"])["verdict"] in ("pass", "advisory"))
     prefix = "起稿建议" if inputs["suggest"] else score["genre"]
-    draft.summary = f"{prefix} · {score['lengthQN']//4} 小节，模型写入 {sum(map(len, groups))} 个音符。"
+    label = "卡点主旋律" if focused else "模型"
+    draft.summary = f"{prefix} · {score['lengthQN']//4} 小节，{label}写入 {sum(map(len, groups))} 个音符。"
     return draft
 
 
-def generate(client, inputs, intent, cancel, progress, *, contract=None):
+def generate(client, inputs, intent, cancel, progress, *, contract=None, scene=None):
     active(cancel)
     q, control = inputs["request"], inputs["control"]
     # Explicit blocks and suggestions have narrower authority than the track slider.
@@ -309,4 +343,4 @@ def generate(client, inputs, intent, cancel, progress, *, contract=None):
     if selected or (control and (local_action or (
             control == 100 and not re.search("编配|编曲|生成", q)))):
         return select(client, inputs, cancel, progress)
-    return arrange(client, inputs, intent, cancel, progress, contract=contract)
+    return arrange(client, inputs, intent, cancel, progress, contract=contract, scene=scene)

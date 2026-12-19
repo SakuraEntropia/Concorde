@@ -1,0 +1,280 @@
+{
+  "engine": "concorde.rules/1",
+  "model_version": null,
+  "applied": {
+    "intent": {
+      "schema": "concorde.intent/1",
+      "genre": "配乐",
+      "bars": 16,
+      "bpm": 108,
+      "density": null,
+      "light": null,
+      "space": null,
+      "timing": null,
+      "tension": null,
+      "legato": null,
+      "pedal": null,
+      "syncopation": null,
+      "ornament": null,
+      "techniques": [],
+      "sections": [],
+      "cues": [],
+      "forbidden": [],
+      "preserveFirstBars": 0,
+      "keepLead": true,
+      "singleLine": false,
+      "requireLastBar": false
+    },
+    "intent_cards": [
+      "term:preserve_lead:0"
+    ],
+    "events": [
+      {
+        "id": "term:chromatic_descent:0",
+        "origin": "explicit",
+        "source": "confirmed",
+        "label": "一点点下沉",
+        "reason": "使用半音下行的低音线",
+        "alternatives": [
+          "chromatic_descent"
+        ],
+        "confirmed": true,
+        "concept_id": "chromatic_descent",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 48,
+          "velocity": 78,
+          "duration": 240
+        },
+        "start": 0,
+        "end": 1.1111111111111112,
+        "track": "bass",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 48,
+          "velocity": 78,
+          "duration": 240,
+          "start": 0,
+          "end": 1.1111111111111112,
+          "track": "bass"
+        },
+        "target_seconds": 0,
+        "target_tick": 0,
+        "bar": 1,
+        "bar_seconds": 0.0,
+        "deviation": 0.0,
+        "actual_tick": 0,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 960
+      },
+      {
+        "id": "term:tremolo:0",
+        "origin": "explicit",
+        "source": "confirmed",
+        "label": "快速反复拉奏",
+        "reason": "弦乐采用 Tremolo",
+        "alternatives": [
+          "tremolo"
+        ],
+        "confirmed": true,
+        "concept_id": "tremolo",
+        "execution_level": "APPROXIMATE",
+        "parameters": {
+          "pitch": 67,
+          "velocity": 68,
+          "duration": 60
+        },
+        "start": 0,
+        "end": 2.2222222222222223,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 67,
+          "velocity": 68,
+          "duration": 60,
+          "start": 0,
+          "end": 2.2222222222222223,
+          "track": "keys"
+        },
+        "target_seconds": 0,
+        "target_tick": 0,
+        "bar": 1,
+        "bar_seconds": 0.0,
+        "deviation": 0.0,
+        "actual_tick": 0,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 1920
+      },
+      {
+        "id": "term:minor_second_dissonance:0",
+        "origin": "explicit",
+        "source": "confirmed",
+        "label": "心里一凉",
+        "reason": "第8小节加入小二度不协和",
+        "alternatives": [
+          "minor_second_dissonance"
+        ],
+        "confirmed": true,
+        "concept_id": "minor_second_dissonance",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 59,
+          "velocity": 86,
+          "duration": 360,
+          "interval": 1
+        },
+        "start": 15.555555555555557,
+        "end": 16.111111111111114,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 59,
+          "velocity": 86,
+          "duration": 360,
+          "interval": 1,
+          "start": 15.555555555555557,
+          "end": 16.111111111111114,
+          "track": "keys"
+        },
+        "target_seconds": 15.555555555555557,
+        "target_tick": 13440,
+        "bar": 8,
+        "bar_seconds": 15.555555555555555,
+        "deviation": -1.7763568394002505e-15,
+        "actual_tick": 13440,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 13920
+      },
+      {
+        "id": "term:half_cadence:0",
+        "origin": "explicit",
+        "source": "confirmed",
+        "label": "最后不要有结束的感觉",
+        "reason": "最后使用 Half Cadence",
+        "alternatives": [
+          "half_cadence"
+        ],
+        "confirmed": true,
+        "concept_id": "half_cadence",
+        "execution_level": "APPROXIMATE",
+        "parameters": {
+          "function": "V",
+          "velocity": 68
+        },
+        "start": 33.333333333333336,
+        "end": 35.55555555555556,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "function": "V",
+          "velocity": 68,
+          "start": 33.333333333333336,
+          "end": 35.55555555555556,
+          "track": "keys"
+        },
+        "target_seconds": 33.333333333333336,
+        "target_tick": 28800,
+        "bar": 16,
+        "bar_seconds": 33.333333333333336,
+        "deviation": 0.0,
+        "actual_tick": 28800,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 30720
+      }
+    ],
+    "first_notes": {
+      "upper": 0.0,
+      "lower": 10,
+      "keys": 0.0,
+      "bass": 0.0,
+      "pluck": 6,
+      "drums": 16
+    }
+  },
+  "unexecuted": [],
+  "validation": {
+    "project": true,
+    "contract": true,
+    "review": true,
+    "warnings": [
+      "未指定长度，采用 16 小节"
+    ]
+  },
+  "elapsed": 0.18434079999860842,
+  "conditions": [
+    {
+      "technique": "chromatic_descent",
+      "category": "旋律 Melody",
+      "id": "term:chromatic_descent:0",
+      "start_tick": 0,
+      "end_tick": 960,
+      "track": "bass",
+      "parameters": {
+        "pitch": 48,
+        "velocity": 78,
+        "duration": 240
+      },
+      "locked": false
+    },
+    {
+      "technique": "tremolo",
+      "category": "演奏法 Articulation",
+      "id": "term:tremolo:0",
+      "start_tick": 0,
+      "end_tick": 1920,
+      "track": "keys",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 68,
+        "duration": 60
+      },
+      "locked": false
+    },
+    {
+      "technique": "minor_second_dissonance",
+      "category": "音乐张力 Musical Tension",
+      "id": "term:minor_second_dissonance:0",
+      "start_tick": 13440,
+      "end_tick": 13920,
+      "track": "keys",
+      "parameters": {
+        "pitch": 59,
+        "velocity": 86,
+        "duration": 360,
+        "interval": 1
+      },
+      "locked": false
+    },
+    {
+      "technique": "half_cadence",
+      "category": "和声 Harmony",
+      "id": "term:half_cadence:0",
+      "start_tick": 28800,
+      "end_tick": 30720,
+      "track": "keys",
+      "parameters": {
+        "function": "V",
+        "velocity": 68
+      },
+      "locked": false
+    },
+    {
+      "technique": "preserve_lead",
+      "category": "影视配乐 Film Scoring",
+      "id": "term:preserve_lead:0",
+      "start_tick": 0,
+      "end_tick": 30720,
+      "track": "all",
+      "parameters": {},
+      "locked": false
+    }
+  ]
+}

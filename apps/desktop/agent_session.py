@@ -16,6 +16,14 @@ from session import ROLES as NAMES, RequestIssue
 from song_form import AUTO
 
 
+def _generate_scene(request, engine, previous, cancel, progress):
+    if engine is None:
+        from generation_engine import RuleEngine
+        engine = RuleEngine()
+    result = engine.generate(request, previous=previous, cancel=cancel, progress=progress)
+    return result.edit, result.run
+
+
 class AgentSession:
     selection_menu = selection_menu
 
@@ -125,11 +133,13 @@ class AgentSession:
             block = self.selected_block()
         return value, block, control, suggest
 
-    def send(self, text=None, *, shape=None, block=None, intent=None, suggest=False, rules_only=False):
+    def send(self, text=None, *, shape=None, block=None, intent=None, suggest=False,
+             rules_only=False, scene_request=None, scene_engine=None):
         if self.preview or self.busy or self.pending_intent:
             return
         # F8 generates an offline cue without changing the selected provider.
-        client = None if rules_only else self.cloud
+        scene = scene_request is not None
+        client = None if rules_only or scene else self.cloud
         local = getattr(client, "local_midi", False) is True
         # The ruler selects playback. Only an explicit block narrows ordinary chat.
         value = (text if text is not None else self.entry.get("1.0", "end-1c")).strip()
@@ -175,7 +185,7 @@ class AgentSession:
             self.message = client.setup_hint()
             self.draw()
             return
-        if not client and not (self.offline or rules_only):
+        if not client and not (self.offline or rules_only or scene):
             cloud_panel.settings(
                 self, resume=lambda: self.send(text, shape=shape, block=block, intent=intent)
             )
@@ -206,32 +216,36 @@ class AgentSession:
         if client:
             self.status = "理解创作意图…"
             self.draw()
-        f = self.pool.submit(
-            harness_replay.record,
-            client,
-            original if shape is None else dict(original, shape=shape),
-            self.history,
-            NAMES[self.role],
-            block[1] if block else self.span,
-            self.modern,
-            control,
-            self.genre if intent is None or semantic else intent.genre,
-            self.bpm,
-            self.cancel_cloud,
-            block[0] if block else None,
-            self.turns[-6:],
-            self.progress,
-            intent=intent,
-            previous=self.last_run if shape is None else None,
-            critic=bool(client and self.critic and not local), suggest=suggest,
-        )
+        if scene:
+            f = self.pool.submit(_generate_scene, scene_request, scene_engine,
+                                 self.last_run, self.cancel_cloud, self.progress)
+        else:
+            f = self.pool.submit(
+                harness_replay.record,
+                client,
+                original if shape is None else dict(original, shape=shape),
+                self.history,
+                NAMES[self.role],
+                block[1] if block else self.span,
+                self.modern,
+                control,
+                self.genre if intent is None or semantic else intent.genre,
+                self.bpm,
+                self.cancel_cloud,
+                block[0] if block else None,
+                self.turns[-6:],
+                self.progress,
+                intent=intent,
+                previous=self.last_run if shape is None else None,
+                critic=bool(client and self.critic and not local), suggest=suggest,
+            )
         self.future = f
 
         def done():
             if self.closed or self.future is not f:
                 return
             if not f.done():
-                if client and not self.progress.empty():
+                if not self.progress.empty():
                     self.status = self.progress.get()
                     self.draw()
                 self.root.after(40, done)
@@ -245,9 +259,10 @@ class AgentSession:
                 self.checks = getattr(ex, "checks", ())
                 self.message = str(ex)
                 self.status = "原稿已保留"
-            except Exception:
+            except Exception as exc:
                 self.pending_block = block
-                self.message = "暂时无法完成这次改写。请稍后重试。"
+                self.message = (f"卡点生成失败（{type(exc).__name__}），请检查本地引擎后重试。"
+                                if scene else "暂时无法完成这次改写。请稍后重试。")
                 self.status = "原稿已保留"
             else:
                 if (original != self.doc or block is not None and region.role != NAMES[self.role]
@@ -309,10 +324,12 @@ class AgentSession:
             return self.accept_candidate()
         candidate = self.preview
         bpm = self.take_bpm(False)
-        changed = candidate != self.doc or bpm != self.bpm
+        scene_ir = self.pending_run["input"].get("music_ir") if self.pending_run else None
+        changed = (candidate != self.doc or bpm != self.bpm
+                   or scene_ir is not None and scene_ir != self.scene_ir)
         contract = getattr(self, "proposal_contract", None)
         used_model = self.pending_run and self.pending_run.get("model") is not None
-        offline_song = not used_model and not self.control
+        offline_song = (scene_ir is not None or not used_model) and not self.control
         try:
             if contract:
                 self.checks = contract.verify(self.doc, candidate, bpm=bpm)
@@ -345,7 +362,7 @@ class AgentSession:
             + f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
         )
         self.head = self.span[0]
-        if used_model:
+        if used_model and scene_ir is None:
             changed = "、".join(
                 TRACKS[i] for i, r in enumerate(NAMES) if candidate[r] != self.doc[r]
             )
@@ -363,7 +380,8 @@ class AgentSession:
         rack = orchestra.arrange(
             self.rack, candidate, getattr(self, "plan", {}).get("patches", {})
         )
-        self.commit(candidate, self.message, rack, bpm=bpm, version="采纳改稿")
+        self.commit(candidate, self.message, rack, bpm=bpm, version="采纳改稿",
+                    **({"scene_ir": scene_ir} if scene_ir is not None else {}))
         self.programs.pop(id(candidate), None)
 
     def cancel(self):
@@ -373,7 +391,7 @@ class AgentSession:
         if self.composer.visible and not self.busy and not self.preview:
             self.composer.hide()
             return
-        if self.pending_lane is not None:
+        if not self.busy and self.pending_lane is not None:
             self.pending_lane = self.drag = None
             self.draw()
             return

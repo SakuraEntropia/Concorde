@@ -18,13 +18,14 @@ class HistorySession:
         count = len(recoveries())
         if count:
             self.status = f"发现 {count} 份恢复副本 · 文件 → 恢复创作"
-        self.root.after(850, self.autosave)
+        self.autosave_id = self.root.after(850, self.autosave)
 
     def set_versions(self, data):
         self.versions = VersionGraph.open(data)
         self.saved_revision = self.versions.token
         self.branch_log = {}
         self.restore_log = {}
+        self.scene_log = {}
         self.pinned = {}
         self.recovery_error = None
 
@@ -46,6 +47,7 @@ class HistorySession:
                 token = (
                     self.versions.token,
                     id(self.doc),
+                    id(self.scene_ir),
                     id(self.rack),
                     self.bpm,
                     self.control,
@@ -56,7 +58,7 @@ class HistorySession:
                 )
                 self.recovery.checkpoint(self.snapshot(), self.versions, token)
         finally:
-            self.root.after(850, self.autosave)
+            self.autosave_id = self.root.after(850, self.autosave)
 
     def recover(self, path):
         if not self.ready_for_file():
@@ -171,7 +173,9 @@ class HistorySession:
         for score in discarded:
             self.branch_log.pop(id(score), None)
             self.restore_log.pop(id(score), None)
+            self.scene_log.pop(id(score), None)
         self.branch_log[id(self.doc)] = self.versions.head
+        self.scene_log[id(self.doc)] = self.scene_ir
 
     def follow_edit(self, outgoing, redo):
         # An undo changes the working cursor only. Neither direction prunes nodes.
@@ -191,6 +195,7 @@ class HistorySession:
         self.history = self.message = ""
         self.inline = False
         self.protected = set(state.get("trackLocks", ()))
+        self.scene_ir = state.get("music_ir")
         self.mute = state["mute"].copy()
         self.bpm, self.control, self.modern, self.loop = (
             state[k] for k in ("bpm", "control", "modern", "loop")
@@ -210,7 +215,8 @@ class HistorySession:
         if self.panel:
             self.panel.close()
         self.turns = []
-        self.commit(state["score"], "已恢复快照，后续保存将保留原分支。", state.get("rack", {}))
+        self.commit(state["score"], "已恢复快照，后续保存将保留原分支。", state.get("rack", {}),
+                    scene_ir=state.get("music_ir"))
         graph.checkout(uid)
         self.programs.pop(id(self.doc), None)
         self.restore_log[id(self.doc)] = (before, state)

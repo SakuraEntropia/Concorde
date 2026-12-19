@@ -1,6 +1,6 @@
 # 电影配乐工作台 · 主干功能对照
 
-本次在本地 `main` 整合功能，保留 `fc8754d` 的 480 PPQ、MIDI 导入、v2/v3 进程和编译器，快进到 `52d6d76` 后接入卡点和意图审核。桌面入口沿用 `refactor/score-agent` 的选区交互。下表记录实际调用位置，便于后续核查。公开仓库的 17 个分支包含主干，另有本地开发工作树。未取得的 0.9 私有实现不在此范围。
+本次整合保留 `fc8754d` 的 480 PPQ、MIDI 导入、v2/v3 进程和编译器，接入 `52d6d76` 的卡点与意图审核和 `ba2f575` 的 Music IR、本地 7B 卡点引擎及 LoRA 注册。桌面入口沿用 `refactor/score-agent` 的选区交互。下表记录实际调用位置，便于后续核查。公开仓库的 17 个分支包含主干，另有本地开发工作树。未取得的 0.9 私有实现不在此范围。
 
 | 功能来源 | 用户入口和工作方式 | 可复用的实现 |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 本地 `refactor/score-agent` | Shift 拖选后右键，先看建议再确认改动。自选 API、独立评论、明确授权的关键词偏好 | `score_agent.select()`、`score_agent.brief()`、`agent_session.py`、`preferences.rank()` |
 | `main` 的本地 MIDI | 默认 v3，可选 v2。整曲依赖本地编配骨架，选区只在可写事件中选择 | `local_midi.Client`、`midi_composer.generate()`、`midi_selection.py` |
 | 配乐时间表 | 根据已保存的段落和工程速度定位，导出与剪辑沟通的 CSV | `cue_sheet.sections()`、`cue_sheet.timestamp()`、`cue_sheet.export()` |
-| `main` 的卡点配乐和拆解建议 | F8 打开规则版卡点窗口。主工作台的拆解建议用当前引擎，显示秒数与最近小节 | `scene_suggestions.analyze()`、`scene_suggestions.apply()`、`scene_studio.SceneWindow` |
+| `main` 的卡点配乐和拆解建议 | F8 面板单独选择离线规则或本地 7B，工程与历史版本保存确认的卡点方案。主工作台的拆解建议用当前引擎 | `scene_suggestions.analyze()`、`scene_studio.SceneWindow`、`GenerationRequest.from_ir()`、[卡点引擎和 LoRA 注册](local-midi-integration.md) |
 | 配乐试听与对照 | 以同一套合成音色渲染不同工程，离线随机切换两个等长版本 | `documentary_audio.export_wav()`、`scripts/score_documentary.py`、`scripts/blind_listen.py` |
 
 早期预览分支与后续候选、历史分支有重叠，统一使用同一套编辑器、播放缓存和工程格式。旧启动参数通过 [start.mjs](../apps/desktop/start.mjs) 传给 [cue_examples.py](../apps/desktop/cue_examples.py)。历史研究的原始音频链接固定到实验时的提交，避免覆盖旧实验依据。
@@ -36,6 +36,7 @@
 python -m unittest discover -s apps/desktop
 node --test compiler/compiler.test.mjs compiler/test/theory.test.mjs
 python -m unittest discover -s ml/midi
+python -m unittest discover -s scripts/terms
 python apps/desktop/gui_documentary.py
 python apps/desktop/gui_documentary_audio.py
 python apps/desktop/gui_scene_intent.py

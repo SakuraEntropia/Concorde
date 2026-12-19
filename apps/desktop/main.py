@@ -1,5 +1,6 @@
 """Concorde desktop workstation. Film scoring, local MIDI and optional user-provided API."""
 
+import os
 import sys
 import deepseek
 import local_midi
@@ -49,6 +50,7 @@ MAC = sys.platform == "darwin"
 FONT = "Helvetica Neue" if MAC else "Segoe UI"
 MONO = "Menlo" if MAC else "Consolas"
 MOD = "⌘" if MAC else "Ctrl+"
+_INHERIT_SCENE = object()
 
 
 def pitch(p):
@@ -315,6 +317,11 @@ class Desk(AgentSession, CandidateSession, Piano, FileMenu, curve_editor.CurveLa
         if hasattr(self, "audition"):
             self.audition.stop()
         self.closed = True
+        self.root.after_cancel(self.autosave_id)
+        if self.cancel_cloud:
+            self.cancel_cloud.set()
+        if self.panel_scene:
+            self.panel_scene.close_engine()
         self.recovery.retire()
         self.recovery.close()
         if self.local_model:
@@ -1553,9 +1560,16 @@ class Desk(AgentSession, CandidateSession, Piano, FileMenu, curve_editor.CurveLa
             )
         return self.rack
 
-    def commit(self, d, status="已编辑", rack=None, bpm=None, *, version=None):
+    def commit(self, d, status="已编辑", rack=None, bpm=None, *, version=None,
+               scene_ir=_INHERIT_SCENE):
         self.stop()
         self.log_edit(self.redos)
+        # Metadata-only edits need their own identity in the undo stack.
+        if d is self.doc:
+            d = d.copy()
+        if scene_ir is not _INHERIT_SCENE:
+            self.scene_ir = deepcopy(scene_ir)
+        self.scene_log[id(d)] = self.scene_ir
         self.rack_log[id(self.doc)] = self.rack
         self.tempo_log.pop(id(d), None)
         if bpm is not None and bpm != self.bpm:
@@ -1593,6 +1607,7 @@ class Desk(AgentSession, CandidateSession, Piano, FileMenu, curve_editor.CurveLa
             self.log_edit()
             b.append(self.doc)
             self.doc = a.pop()
+            self.scene_ir = self.scene_log.get(id(self.doc))
             self.follow_edit(b[-1], redo)
             self.rack = self.rack_log.get(id(self.doc), self.rack)
             if self.panel:
@@ -1763,6 +1778,13 @@ if __name__ == "__main__":
     desk = Desk(root)
     if "--scene" in sys.argv:
         cloud_panel.select_engine(desk, None, "纯规则编配 · 按 F8 打开卡点配乐", offline=True)
+        if os.getenv("CONCORDE_SCENE_7B") == "cue":
+            from scene_examples import tide_project, SCENES
+            desk.load_project(None, tide_project())
+            desk.title = "潮线 · 卡点改编"
+            desk.status = "已锁定《潮线》开头七个音 · 卡点生成后可撤销"
+            desk.entry.insert("1.0", SCENES["B-comic"])
+            desk.draw()
         desk.genre = "配乐"
         root.after(150, desk.open_scene)
     else:

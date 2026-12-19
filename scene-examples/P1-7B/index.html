@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Concorde · 卡点配乐试听</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10191b;color:#edf5f4;font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(100% - 36px,980px);margin:44px auto}section{padding:24px;margin:24px 0;border:1px solid #364447;background:#172325;border-radius:12px}
+h1,h2,p{margin:0}h2{font-size:21px}p{color:#ccdbda;margin-top:8px}header,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}small{margin-left:auto;color:#b4c8c5;overflow-wrap:anywhere}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}.pair>div{border-radius:9px;padding:14px;background:#223134}.pair>div.active{outline:2px solid #87dfcd}audio{display:block;width:100%;margin:12px 0}a,button{color:#94e7d2;font-size:14px}a{margin-right:16px;text-underline-offset:3px}button{border:1px solid #668883;background:#162527;border-radius:16px;padding:6px 14px;cursor:pointer}button:hover,button:focus{background:#355450}
+@media(max-width:680px){.pair{grid-template-columns:100%}small{margin-left:0}section{padding:16px}}
+</style><main><h1>Concorde　卡点配乐试听</h1><p>两组改编沿用《潮线》前两小节主题，同一场景的两版使用相同的创作要求与合成音色。点击卡点可提前 2 秒起听，切换版本会保留当前位置。</p>
+<section><header><h2>漫剧 · 主角觉醒</h2><small>120 BPM　32.0 秒</small></header><p>前6秒主角被压制，第8秒主角突然觉醒，随后进入激烈战斗，鼓点要有冲击力。120 BPM。</p><div class="pair"><div><b>规则版</b><audio controls preload="metadata" src="B-comic-rules.wav" aria-label="漫剧 · 主角觉醒 规则版"></audio><a href="B-comic-rules.wav" download>WAV</a><a href="B-comic-rules.mid" download>MIDI</a><a href="B-comic-rules.concorde" download>工程</a><a href="B-comic-rules.concorde-run" download>回放记录</a></div><div><b>7B LoRA</b><audio controls preload="metadata" src="B-comic-7b.wav" aria-label="漫剧 · 主角觉醒 7B LoRA"></audio><a href="B-comic-7b.wav" download>WAV</a><a href="B-comic-7b.mid" download>MIDI</a><a href="B-comic-7b.concorde" download>工程</a><a href="B-comic-7b.concorde-run" download>回放记录</a></div></div><footer><button data-cue="8">听 8 秒卡点</button><button data-swap>同位置切换版本</button><small>音高变化 3 处　力度变化 3 处</small></footer></section><section><header><h2>游戏 PV · 战斗与首领登场</h2><small>108 BPM　35.6 秒</small></header><p>开头是废墟和远景，逐渐出现敌人，第10秒进入战斗，第20秒Boss登场，需要压迫感，最后突然黑屏。</p><div class="pair"><div><b>规则版</b><audio controls preload="metadata" src="D-game-rules.wav" aria-label="游戏 PV · 战斗与首领登场 规则版"></audio><a href="D-game-rules.wav" download>WAV</a><a href="D-game-rules.mid" download>MIDI</a><a href="D-game-rules.concorde" download>工程</a><a href="D-game-rules.concorde-run" download>回放记录</a></div><div><b>7B LoRA</b><audio controls preload="metadata" src="D-game-7b.wav" aria-label="游戏 PV · 战斗与首领登场 7B LoRA"></audio><a href="D-game-7b.wav" download>WAV</a><a href="D-game-7b.mid" download>MIDI</a><a href="D-game-7b.concorde" download>工程</a><a href="D-game-7b.concorde-run" download>回放记录</a></div></div><footer><button data-cue="10">听 10 秒卡点</button><button data-cue="20">听 20 秒卡点</button><button data-swap>同位置切换版本</button><small>音高变化 9 处　力度变化 10 处</small></footer></section><small>Concorde MIDI v3 · 7B　cpu-int8　LoRA SHA-256　a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e</small>
+</main><script>
+const all=[...document.querySelectorAll('audio')];
+for (const s of document.querySelectorAll('section')) {
+ const tracks=[...s.querySelectorAll('audio')];
+ let current=tracks[0];
+ function start(next,t) {
+   for(const other of all)if(other!==next)other.pause();
+   next.currentTime=t;
+   next.play();
+ }
+ for(const a of tracks)a.onplay=()=>{
+   current=a;
+   for(const other of all){
+     if(other!==a)other.pause();
+     other.parentElement.classList.toggle('active',other===a);
+   }
+ };
+ for(const b of s.querySelectorAll('[data-cue]'))b.onclick=()=>start(current,+b.dataset.cue-2);
+ s.querySelector('[data-swap]').onclick=()=>start(tracks.find(a=>a!==current),current.currentTime);
+}
+</script></html>

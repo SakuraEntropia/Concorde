@@ -30,6 +30,7 @@ class FileMenu(HistorySession):
     title = "未命名"
 
     def init_files(self, mod, shortcut):
+        self.scene_ir = None
         self.last_run = self.pending_run = None
         self.protected = set()
         self.saved = self.snapshot()
@@ -56,6 +57,7 @@ class FileMenu(HistorySession):
             bpm=self.bpm,
             mute=monitor.get("mute", self.mute).copy(),
             loop=monitor.get("loop", self.loop),
+            **({"music_ir": self.scene_ir} if self.scene_ir is not None else {}),
         )
 
     @property
@@ -349,6 +351,11 @@ class FileMenu(HistorySession):
         self.rack = data.get("rack", {})
         self.doc = data["score"]
         self.protected = set(data.get("trackLocks", ()))
+        self.scene_ir = data.get("music_ir")
+        if getattr(self, "panel_scene", None) is not None:
+            self.panel_scene.close_engine()
+            self.panel_scene.destroy()
+            self.panel_scene = None
         self.turns = []
         self.turn_log = {}
         self.program_project = object()
