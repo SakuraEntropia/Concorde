@@ -141,6 +141,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.turns = []
         self.turn_log = {}
         self.rack_log = {}
+        self.tempo_log = {}
         self.pending_block = None
         self.cancel_cloud = None
         self.history = ""
@@ -280,6 +281,11 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
     def active(self):
         return self.preview if self.preview and not self.before else self.doc
 
+    def active_bpm(self):
+        if self.preview and not self.before and self.pending_run:
+            return self.pending_run["input"]["intent"]["bpm"] or self.bpm
+        return self.bpm
+
     def rect(self, x, y, w, h, color, stroke="", r=0):
         if r:
             self.c.create_polygon(
@@ -389,7 +395,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.rect(x + 198, 10, 193, 34, BG, r=5)
         self.clock = self.txt(x + 209, 27, self.position(), INK, 13, True, mono=True)
         self.button(x + 279, 15, 20, 24, "−", lambda: self.tempo(-4), BG, MUTED)
-        self.txt(x + 301, 27, str(self.bpm) + " BPM", MINT, 11, True, mono=True)
+        self.txt(x + 301, 27, str(self.active_bpm()) + " BPM", MINT, 11, True, mono=True)
         self.button(x + 369, 15, 20, 24, "+", lambda: self.tempo(4), BG, MUTED)
         self.button(
             W - 280, 13, 55, 28, "撤销", self.undo, UP, INK if self.past else MUTED
@@ -1400,9 +1406,13 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             )
         return self.rack
 
-    def commit(self, d, status="已编辑", rack=None):
+    def commit(self, d, status="已编辑", rack=None, bpm=None):
         self.stop()
         self.rack_log[id(self.doc)] = self.rack
+        self.tempo_log.pop(id(d), None)
+        if bpm is not None and bpm != self.bpm:
+            self.tempo_log[id(d)] = (self.bpm, bpm)
+            self.bpm = bpm
         if rack is not None:
             self.rack = rack
             if self.panel:
@@ -1420,6 +1430,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         if a and not self.preview and not self.busy:
             self.stop()
             self.rack_log[id(self.doc)] = self.rack
+            tempo = self.tempo_log.get(id(a[-1] if redo else self.doc))
+            if tempo and self.bpm == tempo[0 if redo else 1]:
+                self.bpm = tempo[1 if redo else 0]
             b.append(self.doc)
             self.doc = a.pop()
             self.rack = self.rack_log.get(id(self.doc), self.rack)
@@ -1498,7 +1511,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.entry.insert("1.0", text)
         self.send(text)
 
-    def send(self, text=None, *, shape=None, block=None):
+    def send(self, text=None, *, shape=None, block=None, intent=None):
         if self.preview or self.busy:
             return
         # The ruler selects playback. Only an explicit block narrows ordinary chat.
@@ -1512,7 +1525,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             block = self.pending_block
         if not self.cloud and not self.offline:
             cloud_panel.settings(
-                self, resume=lambda: self.send(text, shape=shape, block=block)
+                self, resume=lambda: self.send(text, shape=shape, block=block, intent=intent)
             )
             return
         if block and not self.cloud:
@@ -1548,12 +1561,14 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             block[1] if block else self.span,
             self.modern,
             self.control,
-            self.genre,
+            intent.genre if intent is not None else self.genre,
             self.bpm,
             self.cancel_cloud,
             block[0] if block else None,
             self.turns[-6:],
             self.progress,
+            intent=intent,
+            previous=self.last_run if shape is None else None,
         )
         self.future = f
 
@@ -1637,6 +1652,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         if not self.preview:
             return
         candidate = self.preview
+        bpm = self.pending_run["input"]["intent"]["bpm"] or self.bpm
+        changed = candidate != self.doc or bpm != self.bpm
         contract = getattr(self, "proposal_contract", None)
         if contract and candidate != self.doc:
             try:
@@ -1646,7 +1663,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.status = "当前组合与保护范围冲突，请重新选择音轨"
                 self.draw()
                 return
-        if candidate != self.doc:
+        offline_song = not self.cloud and not self.control
+        if changed or offline_song:
             self.last_run = harness_replay.accepted(
                 self.pending_run, self.proposal, candidate
             )
@@ -1654,9 +1672,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.preview = self.proposal = self.previous_view = None
         self.before = False
         self.c.focus_set()
-        if candidate == self.doc:
+        if not changed:
             self.stop()
-            self.status = self.message = "已保留所有原轨"
+            self.status = self.message = "已复现当前乐谱" if offline_song else "已保留所有原轨"
             self.draw()
             return
         self.message = (
@@ -1680,7 +1698,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         rack = orchestra.arrange(
             self.rack, candidate, getattr(self, "plan", {}).get("patches", {})
         )
-        self.commit(candidate, self.message, rack)
+        self.commit(candidate, self.message, rack, bpm=bpm)
 
     def cancel(self):
         if self.pending_lane is not None:
@@ -1784,11 +1802,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.running = True
         self.draw()
         path = Path(self.tmp.name) / "preview.wav"
+        bpm = self.active_bpm()
         f = self.render_pool.submit(
             host.render,
             path,
             self.active(),
-            self.bpm,
+            bpm,
             self.mute.copy(),
             start,
             self.active_rack(),
@@ -1822,7 +1841,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             def step():
                 if self.closed or self.stamp != stamp:
                     return
-                self.head = start + (time.monotonic() - stamp) * self.bpm / 60
+                self.head = start + (time.monotonic() - stamp) * bpm / 60
                 if self.head >= end:
                     self.stop()
                     self.head = start if selection else 0
@@ -1854,13 +1873,13 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             return
         try:
             if kind == "mid":
-                audio.midi(Path(dest), self.active(), self.bpm, self.active_rack())
+                audio.midi(Path(dest), self.active(), self.active_bpm(), self.active_rack())
             else:
                 self.export_job = self.render_pool.submit(
                     host.render,
                     Path(dest),
                     self.active(),
-                    self.bpm,
+                    self.active_bpm(),
                     self.mute.copy(),
                     0,
                     self.active_rack(),

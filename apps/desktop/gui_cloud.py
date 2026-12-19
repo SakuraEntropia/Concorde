@@ -179,6 +179,43 @@ def smoke():
         print(
             "GUI: 2 to 8 bars, only final onset shifted, selection audio, undo/redo and MIDI reimport OK"
         )
+        import harness_replay
+
+        with patch("file_menu.messagebox.askyesnocancel", return_value=False):
+            desk.new_file()
+        before = desk.snapshot()
+        desk.entry.insert("1.0", "八小节电影配乐，速度120，密度高，连奏，前三小节无鼓")
+        desk.file_menu()
+        desk.popup.unpost()
+        desk.popup.invoke("解析音乐意图…")
+        density = get(lambda x: x.winfo_name() == "density")
+        assert density.get() == "85"
+        density.delete(0, "end")
+        density.insert(0, "101")
+        btn("按参数生成")
+        assert not desk.busy and desk.snapshot() == before
+        density.delete(0, "end")
+        density.insert(0, "35")
+        btn("按参数生成")
+        wait(lambda: not desk.busy)
+        assert desk.last_run and desk.last_run["input"]["intent"]["density"] == 35, desk.message
+        assert desk.bpm == 120 and desk.doc["lengthQN"] == 32
+        assert desk.doc["performance"]["legato"]
+        assert desk.doc == harness_replay.replay(desk.last_run).score
+        desk.undo()
+        assert desk.snapshot() == before
+        desk.undo(True)
+        assert desk.bpm == 120 and desk.doc["lengthQN"] == 32
+        same = deepcopy(desk.doc)
+        desk.send("写8小节配乐！密度35、连奏，120 BPM。前3小节无鼓。")
+        wait(lambda: not desk.busy)
+        assert desk.doc == same and desk.status == "已复现当前乐谱", desk.message
+        desk.send("写8小节配乐，密度35，连奏，135 BPM。前3小节无鼓。")
+        wait(lambda: not desk.busy)
+        assert desk.doc == same and desk.bpm == 135
+        desk.undo()
+        assert desk.doc == same and desk.bpm == 120
+        print("GUI: intent parsing, invalid value, override, replay and tempo undo/redo OK")
         assert not fail, fail
         print(
             "GUI: verify, clear, new project, composer, select code, audition, accept and undo OK"

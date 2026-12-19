@@ -13,6 +13,8 @@ def chord_classes(doc, chords, t):
 
 
 def one_accent(text):
+    if isinstance(text, frozenset):
+        return "拨弦单次" in text
     return re.search(r"(拨弦|吉他).{0,6}(只响一次|点缀一下|只出现一次)", text)
 
 

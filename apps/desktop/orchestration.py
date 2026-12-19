@@ -26,7 +26,7 @@ def number(s):
     return "零一二三四五六七八九".index(s.replace("两", "二"))
 
 
-def directives(text, form):
+def directives(text, form, *, intent=None):
     """Translate explicit cues to hard time windows, separate from style defaults."""
     length = form["lengthQN"]
     constraints = {}
@@ -40,6 +40,50 @@ def directives(text, form):
                 raise RequestIssue("同一段里有相互冲突的进出要求。")
             c[t] = value
 
+    if intent is not None:
+        for role in intent.forbidden:
+            set_rule(role, 0, length, False)
+        if intent.singleLine:
+            for role in ROLES:
+                if role != "upper":
+                    set_rule(role, 0, length, False)
+        for role, action, value in intent.cues:
+            if action in ("enter", "exit", "muteFirst", "muteBar", "onlyFirst"):
+                at = (value - 1) * 4
+                if at >= length:
+                    raise RequestIssue("进出位置超出乐曲长度。")
+                if action == "enter":
+                    if at:
+                        set_rule(role, 0, at, False)
+                    set_rule(role, at, at + 4, True)
+                elif action == "exit":
+                    set_rule(role, at, length, False)
+                elif action == "muteFirst":
+                    set_rule(role, 0, at + 4, False)
+                elif action == "muteBar":
+                    set_rule(role, at, at + 4, False)
+                else:
+                    for other in ROLES:
+                        set_rule(other, 0, at + 4, other == role)
+            elif action == "onlyLast":
+                for other in ROLES:
+                    set_rule(other, length - 4, length, other == role)
+            else:
+                parts = form["sections"]
+                match = next((s for s in parts if s["name"] == value), None)
+                if not match:
+                    raise RequestIssue(f"找不到指定段落「{value}」。")
+                if action == "onlyIn":
+                    for s in parts:
+                        set_rule(role, s["startQN"], s["endQN"], s["name"] == value)
+                elif action == "enterIn":
+                    at = match["startQN"]
+                    if at:
+                        set_rule(role, 0, at, False)
+                    set_rule(role, at, at + 4, True)
+        return constraints
+
+    # Version 1 replay keeps the original text parser.
     for r, alias in ALIASES.items():
         who = f"(?:{alias})"
         if re.search(f"(?:不要|去掉|不用|全曲无){who}", text):
@@ -83,12 +127,12 @@ def directives(text, form):
     return constraints
 
 
-def schedule(form, phrases, text, levels=None):
+def schedule(form, phrases, text, levels=None, *, intent=None):
     """Assign foreground, supporting instruments and rests on a beat grid."""
     length = form["lengthQN"]
     genre = form["genre"]
     masks = {r: [False] * length for r in ROLES}
-    demands = directives(text, form)
+    demands = directives(text, form, intent=intent)
     for idx, q in enumerate(phrases):
         a, b = q["startQN"], q["endQN"]
         part = form["sections"][q["section"]]
@@ -190,7 +234,8 @@ def schedule(form, phrases, text, levels=None):
         peak = max(form["sections"], key=lambda p: p["energy"])
         at = peak["startQN"]
         masks["pluck"] = [False] * length
-        masks["pluck"][at : at + 4] = [True] * 4
+        for t in range(at, at + 4):
+            masks["pluck"][t] = demands.get("pluck", {}).get(t, True) if intent else True
     return masks, demands
 
 

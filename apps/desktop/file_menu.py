@@ -9,6 +9,7 @@ from session import RequestIssue, ROLES
 import projects
 import cloud_panel
 import harness_replay
+import intent_panel
 from plugin_panel import confirm_rack
 
 FILTER = [("Concorde 工程", "*.concorde")]
@@ -101,6 +102,11 @@ class FileMenu:
         )
         menu.add_command(label="离线回放生成记录…", command=self.replay_run)
         menu.add_separator()
+        menu.add_command(
+            label="解析音乐意图…", command=lambda: intent_panel.edit(self),
+            state="disabled" if self.control or self.pending_block or self.busy or self.preview
+            else "normal",
+        )
         menu.add_command(
             label="模型设置 · API Key…", command=lambda: cloud_panel.settings(self)
         )
@@ -326,6 +332,7 @@ class FileMenu:
         self.turns = []
         self.turn_log = {}
         self.rack_log = {}
+        self.tempo_log = {}
         self.pending_block = None
         self.entry.delete("1.0", "end")
         self.entry.edit_reset()

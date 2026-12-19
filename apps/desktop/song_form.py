@@ -150,7 +150,7 @@ def named_sections(text):
         return None
     names = re.split(r"→|->", re.split(r"[:：]", line)[-1])
     rows = []
-    for i, token in enumerate(names):
+    for token in names:
         m = re.fullmatch(
             r"\s*(.{1,20}?)\s*(?:[（(]?([0-9]{1,2})\s*小节[）)]?)?\s*", token
         )
@@ -158,6 +158,13 @@ def named_sections(text):
             raise RequestIssue("请用箭头分隔段落，每段名称最多 20 字。")
         name = m[1].strip()
         bars = int(m[2] or 4)
+        rows.append((name, bars))
+    return section_roles(rows)
+
+
+def section_roles(names):
+    rows = []
+    for i, (name, bars) in enumerate(names):
         function = "theme" if i == 0 else "close" if i == len(names) - 1 else "build"
         energy = 36 if function != "build" else 60
         for words, role, dynamic in [
@@ -177,29 +184,37 @@ def named_sections(text):
     return rows
 
 
-def generate(text, choice, seed):
-    genre = genre_for(text, choice)
-    explicit = named_sections(text)
-    rows = explicit or blueprint(genre, text, seed)
-    if not explicit:
+def generate(text, choice, seed, *, intent=None):
+    if intent is None:
+        genre = genre_for(text, choice)
+        explicit = named_sections(text)
         total = re.search(
             r"(?<![第0-9])(\d+)\s*小节(?!进入|退出|加入|才进|进来|停奏)", text
         )
-        if total:
-            count = int(total[1])
-            if not 4<=count<=64:raise RequestIssue("请指定 4 到 64 小节。")
-            for optional in ("space","riff","break","outro","build","close"):
-                if len(rows)<=count:break
-                idx=next((i for i,r in enumerate(rows) if r[2]==optional),None)
-                if idx is not None:rows.pop(idx)
-            while len(rows)>count:rows.pop(-2)
-            # Allocate integer bars proportionally, guaranteeing one per section.
-            weights = [r[1] for r in rows]
-            sizes = [1] * len(rows)
-            for _ in range(count - len(rows)):
-                i = max(range(len(rows)), key=lambda j: weights[j] / sizes[j])
-                sizes[i] += 1
-            rows = [(row[0], size, *row[2:]) for row, size in zip(rows, sizes)]
+        count = int(total[1]) if total else None
+    else:
+        genre = intent.genre
+        explicit = section_roles(intent.sections)
+        count = intent.bars
+    rows = explicit or blueprint(genre, text, seed)
+    if not explicit and count is not None:
+        if not 4 <= count <= 64:
+            raise RequestIssue("请指定 4 到 64 小节。")
+        for optional in ("space", "riff", "break", "outro", "build", "close"):
+            if len(rows) <= count:
+                break
+            idx = next((i for i, row in enumerate(rows) if row[2] == optional), None)
+            if idx is not None:
+                rows.pop(idx)
+        while len(rows) > count:
+            rows.pop(-2)
+        # Allocate integer bars proportionally, guaranteeing one per section.
+        weights = [r[1] for r in rows]
+        sizes = [1] * len(rows)
+        for _ in range(count - len(rows)):
+            i = max(range(len(rows)), key=lambda j: weights[j] / sizes[j])
+            sizes[i] += 1
+        rows = [(row[0], size, *row[2:]) for row, size in zip(rows, sizes)]
     if (
         not 4 <= sum(row[1] for row in rows) <= 64
         or len(rows) > 12

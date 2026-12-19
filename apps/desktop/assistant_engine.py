@@ -6,6 +6,7 @@ from phrase_plan import inspect as phrase_checks
 from song_form import AUTO
 from dataclasses import dataclass
 import http.client
+import intent as musical
 
 from session import (
     make_proposal,
@@ -115,11 +116,15 @@ def compose(
     *,
     control=None,
     genre=AUTO,
+    intent=None,
+    legacy=False,
 ):
     """One user action in normal mode. Never expose a diagnostic as a message."""
     limit = 512 if control == 0 else 128
     if not request.strip() or len(request) > limit:
         raise RequestIssue(f"请写下你的想法，最多 {limit} 字。")
+    if not legacy and control:
+        request = musical.normalize(request)
     if control is not None:
         exact = any(
             k in request.lower()
@@ -148,7 +153,11 @@ def compose(
             or any(k in request for k in ("编配", "编曲", "生成"))
             or (not exact and (control < 100 or "重写" in request))
         ):
-            draft = Edit(*arrange(doc, request, role, span, modern, control, genre))
+            draft = Edit(
+                *arrange(
+                    doc, intent or request, role, span, modern, control, genre, legacy=legacy
+                )
+            )
             if provider and control == 0:
                 # A model may refine only the developed melody. The entire
                 # validated arrangement remains available if it cannot do so.

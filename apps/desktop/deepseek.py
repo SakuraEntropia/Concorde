@@ -8,6 +8,7 @@ import sys
 import music_harness as harness
 import edit_contract as ec
 import orchestra
+import intent as musical
 from copy import deepcopy
 from dataclasses import dataclass, field
 from assistant_engine import Edit
@@ -288,18 +289,32 @@ def generate(
     progress=None,
     *,
     instruments=None,
+    intent=None,
+    legacy=False,
 ):
     if not request.strip() or len(request) > 1000:
         raise RequestIssue("请输入 1 到 1000 字的音乐要求。")
     local = block is not None
     allowed = [role] if local else list(scope(control, role))
-    contract = ec.from_request(request) if not local else ec.Contract()
+    if not legacy and not local:
+        if intent is None:
+            intent = musical.parse(request, genre, partial=bool(control))
+            if not control:
+                request = musical.cloud_request(request)
+        contract = intent.contract()
+        if intent.bpm is not None:
+            bpm = intent.bpm
+    else:
+        contract = ec.from_request(request) if not local else ec.Contract()
     info = dict(
         instruments=(
             instrument_catalog(control, block) if instruments is None else instruments
         ),
         constraints=contract.packet(),
-        aesthetics=harness.observations(doc, genre, request, bool(control)),
+        aesthetics=harness.observations(
+            doc, intent.genre if intent and not local and not control else genre,
+            request, bool(control),
+        ),
         acceptedHistory=history,
         operation=("insert" if not block else "replace") if local else "compose",
         selectedIDs=sorted(block) if local else [],
@@ -311,6 +326,14 @@ def generate(
         editable=allowed,
         rangeQN=span if control or local else "new composition",
     )
+    if intent is not None and not local:
+        info["intent"] = intent.packet()
+        info["intentGuide"] = (
+            "以 intent 中明确的参数为准，null 表示未指定。density、light、space、timing "
+            "分别是疏密、明暗、留白、律动偏移（0–100）。cues 依次为轨道、操作和从 1 起算的"
+            "小节或段名。enter 首次进入，exit 退出，muteFirst 前几小节静音，muteBar 指定小节静音，onlyFirst 和 "
+            "onlyLast 限定开头或结尾独奏，onlyIn 只在该段演奏，enterIn 在该段进入。"
+        )
     compose_prompt = SYSTEM.split("只返回 JSON")[0] + harness.BLOCK if local else SYSTEM
     messages = [
         dict(role="system", content=harness.PLAN),

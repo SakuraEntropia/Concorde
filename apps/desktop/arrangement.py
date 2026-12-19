@@ -4,6 +4,7 @@ from copy import deepcopy
 from hashlib import blake2b
 
 import dynamics
+import intent as musical
 import phrase_plan
 import orchestration
 import part_writing
@@ -123,27 +124,35 @@ def progression(genre, section, i, bar, style):
     return PROGRESSIONS[style].split()[bar % 16]
 
 
-def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
+def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
+    intent = None
+    if not legacy:
+        intent = text if isinstance(text, musical.Intent) else musical.parse(
+            text, genre, partial=span is not None
+        )
+        text = intent.tokens()
     seed = [n[3] for n in doc["upper"] if n[1] < 8] or [
         n[3] for n in starter()["upper"][:8]
     ]
-    if "逆行" in text or "reverse" in text.lower():
+    if "逆行" in text or (legacy and "reverse" in text.lower()):
         seed.reverse()
     partial = span is not None
     if partial and "N" in doc.get("harmony", []):
         raise RequestIssue("没有和弦标记。可以手动编辑或连接 AI 改写。")
     form = (
-        generate(text, genre, seed)
+        generate(text, genre, seed, intent=intent)
         if span is None
         else {k: deepcopy(doc[k]) for k in ("genre", "sections", "lengthQN")}
     )
-    knobs, energies, drawn = dynamics.levels({} if partial else doc, text, form)
+    knobs, energies, drawn = dynamics.levels(
+        {} if partial else doc, text, form, intent=intent
+    )
     genre = form["genre"]
     span = span or (0, form["lengthQN"])
     sections = form["sections"]
     style = {"配乐": 0, "抒情": 1, "电子": 2, "流行": 3}.get(genre, 0)
     if partial:
-        style = style_for(text)
+        style = style_for(text if legacy else intent.genre)
     out = project()
     out.update(form)
     if "automation" in doc:
@@ -153,7 +162,12 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     if partial and "keyAreas" in doc:
         out["keyAreas"] = deepcopy(doc["keyAreas"])
     if not partial:
-        out["performance"] = dynamics.play_profile(text, knobs)
+        if legacy:
+            out["performance"] = dynamics.play_profile(text, knobs)
+        else:
+            out["performance"] = dict(
+                timing=knobs["timing"], legato=bool(intent.legato), pedal=bool(intent.pedal)
+            )
     harmony = []
     for part in sections:
         for pos, t in enumerate(range(part["startQN"], part["endQN"], 4)):
@@ -168,7 +182,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
             harmony.append(chord)
     phrases = phrase_plan.plan(form)
     performance = orchestration.schedule(
-        form, phrases, text, energies if drawn else None
+        form, phrases, text, energies if drawn else None, intent=intent
     )
     if "keys" in tracks:
         phrase_plan.shape_harmony(harmony, phrases, span)
@@ -182,7 +196,9 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     cadential_bars = {q["endQN"] - 4 for q in phrases if q["cadence"]}
     out["harmony"] = harmony
     classical, rock, modern = genre == "古典", genre == "摇滚", genre == "现代"
-    fingerprint = blake2b(text.strip().encode(), digest_size=16).digest()
+    # Do not reseed the melody when adjusting a performance or arrangement knob.
+    variation_key = text.strip() if legacy else genre
+    fingerprint = blake2b(variation_key.encode(), digest_size=16).digest()
     inverse = "倒影" in text or "invert" in text
     if inverse and "动机" in text:
         seed = [2 * seed[0] - p for p in seed]
@@ -429,10 +445,14 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO):
     return out
 
 
-def arrange(doc, text, focus, span, modern, control, genre=AUTO):
+def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False):
     tracks = scope(control, focus)
-    generated = material(doc, text, tracks, span if control else None, genre)
+    if not legacy and not isinstance(text, musical.Intent):
+        text = musical.parse(text, genre if not control else AUTO, partial=bool(control))
+    generated = material(doc, text, tracks, span if control else None, genre, legacy=legacy)
     a, b = span if control else (0, generated["lengthQN"])
+    contract = text.contract() if not legacy and not control else None
+    protected = 4 * contract.preserveFirstBars if contract else 0
     out = deepcopy(doc)
     locked = {lock["id"] for lock in doc["locks"]}
     if not control and any(
@@ -442,15 +462,18 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO):
     # Keep an entire locked event (including its ID), even across changes of rhythm.
     # Don't truncate notes at either boundary of a local regeneration.
     for role in tracks:
+        if contract and contract.keepLead and role == "upper":
+            continue
         keep = [
             n
             for n in doc[role]
-            if n[0] in locked or (control and (n[1] < a or n[1] + n[2] > b))
+            if n[0] in locked or n[1] < protected
+            or (control and (n[1] < a or n[1] + n[2] > b))
         ]
         blocked = {n[0] for n in keep}
         fresh = []
         for n in generated[role]:
-            if n[0] in blocked or n[1] < a or n[1] + n[2] > b:
+            if n[0] in blocked or n[1] < max(a, protected) or n[1] + n[2] > b:
                 continue
             if any(
                 n[1] < old[1] + old[2]
@@ -471,6 +494,14 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO):
                 out[field] = generated[field]
             else:
                 out.pop(field, None)
+    if contract:
+        if protected > doc["lengthQN"]:
+            raise RequestIssue("保护范围超出原曲。")
+        out["harmony"][:protected // 4] = doc["harmony"][:protected // 4]
+        try:
+            contract.verify(doc, out)
+        except ValueError as exc:
+            raise RequestIssue("无法同时满足编配要求和保护范围。") from exc
     changed = [r for r in tracks if doc[r] != out[r]]
     if not changed:
         raise RequestIssue("选区已符合该编配，试试另一种风格或扩大选区。")
@@ -486,7 +517,7 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO):
 def demo():
     """Open with a playable arrangement, retaining the hand-written opening."""
     seed = project(True)
-    song = material(seed, "First Light", genre="配乐")
+    song = material(seed, "First Light", genre="配乐", legacy=True)
     for role in ("upper", "lower"):
         song[role] = seed[role] + [n for n in song[role] if n[1] >= 16]
     # First Light includes a held pitch for the professional interval exercise.

@@ -9,12 +9,14 @@ import threading
 
 from assistant_engine import compose
 import deepseek
+import intent as musical
 import mixing
 import projects
 from session import RequestIssue, ROLES
 from song_form import AUTO, GENRES
 
-SCHEMA = "concorde.run/1"
+SCHEMA = "concorde.run/2"
+LEGACY = "concorde.run/1"
 
 
 class ReplayError(ValueError):
@@ -70,8 +72,12 @@ def _execute(client, inputs, cancel, progress):
         doc, inputs["request"], inputs["role"], tuple(inputs["span"]), inputs["modern"]
     )
     control, genre, block = inputs["control"], inputs["genre"], inputs["block"]
+    legacy = "intent" not in inputs
+    intent = None if legacy else musical.Intent.from_packet(inputs["intent"])
     if client is None:
-        edit = compose(*args, bool(control), control=control, genre=genre)
+        edit = compose(
+            *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy
+        )
     else:
         edit = deepseek.generate(
             client,
@@ -84,6 +90,8 @@ def _execute(client, inputs, cancel, progress):
             history=inputs["history"],
             progress=progress,
             instruments=inputs["instruments"],
+            intent=intent,
+            legacy=legacy,
         )
     if not control and block is None:
         edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
@@ -102,6 +110,23 @@ def _result(edit, run):
     )
 
 
+def _same_source(doc, intent, previous):
+    """Keep an unchanged offline draft from becoming its own new seed motif."""
+    if (
+        not previous or previous["schema"] != SCHEMA or previous["model"] is not None
+        or previous["kept"] or previous["input"]["control"]
+        or previous["result"]["scoreSha256"] != _digest(doc)
+    ):
+        return False
+    # A new arrangement or a protection request should start from the current
+    # score. Repeating the same arrangement with knob edits is a comparison.
+    before = previous["input"]["intent"]
+    adjustable = {*musical.RANGES, *musical.SWITCHES, "tension"}
+    return all(
+        before[k] == v for k, v in intent.packet().items() if k not in adjustable
+    )
+
+
 def record(
     client,
     doc,
@@ -116,15 +141,31 @@ def record(
     block=None,
     history=(),
     progress=None,
+    *,
+    intent=None,
+    previous=None,
 ):
     """Return the proposed Edit and a detached, JSON-safe run. None means local."""
     if client is None and block is not None:
         raise RequestIssue("局部改写需要连接 AI")
     recorder = _Recorder(client) if client is not None else None
     instruments = deepseek.instrument_catalog(control, block) if recorder else {}
+    partial = bool(control) or block is not None
+    if partial and intent is not None:
+        raise RequestIssue("单独调节音乐意图只适用于整曲创作。")
+    intent = intent or musical.parse(request, AUTO if partial else genre, partial=partial)
+    if not partial and not recorder and _same_source(doc, intent, previous):
+        doc = previous["input"]["doc"]
+        span = (0, doc["lengthQN"])
+    if intent.bpm is not None and not partial:
+        bpm = intent.bpm
     inputs = dict(
         doc=deepcopy(doc),
-        request=request,
+        # Freeze the actual provider instruction too. Replay must not depend on
+        # changes to the alias dictionary or on parsing the user's prompt again.
+        request=musical.cloud_request(request) if recorder and not partial else request,
+        prompt=request,
+        intent=intent.packet(),
         role=role,
         span=list(span),
         modern=modern,
@@ -172,9 +213,11 @@ def _project(inputs, score):
 
 
 def _check(run):
-    if not isinstance(run, dict) or run.get("schema") != SCHEMA:
+    if not isinstance(run, dict) or run.get("schema") not in (SCHEMA, LEGACY):
         raise ReplayError("无法识别生成记录版本。")
     data = run["input"]
+    if ("intent" in data) != (run["schema"] == SCHEMA):
+        raise ReplayError("音乐意图与生成记录版本不一致。")
     _project(data, data["doc"])
     a, b = data["span"]
     block = data["block"]
@@ -257,8 +300,18 @@ def replay_project(path):
 def main():
     parser = argparse.ArgumentParser(description="Concorde 离线生成记录与回放")
     commands = parser.add_subparsers(dest="action", required=True)
+    inspect = commands.add_parser("intent", help="仅解析音乐意图并打印 JSON")
     capture = commands.add_parser("record", help="用本地编配器录制整曲")
-    capture.add_argument("prompt")
+    inspect.add_argument("prompt")
+    inspect.add_argument("-o", "--output", type=Path, help="保存可编辑的意图 JSON")
+    source = capture.add_mutually_exclusive_group(required=True)
+    source.add_argument("prompt", nargs="?")
+    source.add_argument("--intent-file", type=Path, help="直接使用已保存的意图 JSON")
+    for command in (inspect, capture):
+        command.add_argument(
+            "--set", action="append", default=[], metavar="参数=值",
+            help="覆盖单个音乐参数，可重复使用。例如 --set density=30 --set pedal=true",
+        )
     capture.add_argument("-o", "--output", type=Path, required=True)
     play = commands.add_parser("replay", help="断网重跑并核对乐谱，可输出新工程")
     play.add_argument("run", type=Path)
@@ -267,12 +320,34 @@ def main():
     try:
         if args.output and args.output.exists():
             parser.error("输出文件已存在，请另选新文件。")
+        if args.action in ("intent", "record"):
+            changes = {}
+            for item in args.set:
+                name, sep, value = item.partition("=")
+                if not sep or not value or name in changes:
+                    parser.error("请用 --set 参数=值，每个参数只设置一次。")
+                changes[name] = value
+            if args.action == "record" and args.intent_file:
+                intent = musical.Intent.from_packet(read(args.intent_file))
+            else:
+                intent = musical.parse(args.prompt)
+            intent = intent.with_values(changes)
+            if args.action == "intent":
+                data = json.dumps(intent.packet(), ensure_ascii=False, indent=2)
+                if args.output:
+                    with args.output.open("x", encoding="utf-8") as f:
+                        print(data, file=f)
+                else:
+                    print(data)
+                return
         if args.action == "record":
             from arrangement import project
 
             doc = project()
             edit, run = record(
-                None, doc, args.prompt, "upper", (0, doc["lengthQN"]), True, 0, AUTO, 108
+                None, doc, args.prompt or "按结构化音乐意图创作。", "upper",
+                (0, doc["lengthQN"]), True, 0, AUTO, 108,
+                intent=intent,
             )
             save(args.output, run)
             score = edit.score

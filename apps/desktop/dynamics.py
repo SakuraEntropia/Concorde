@@ -25,7 +25,7 @@ def sample(line, x):
     return round(line[i] + (line[min(i + 1, len(line) - 1)] - line[i]) * (pos - i))
 
 
-def levels(doc, text, form):
+def levels(doc, text, form, *, intent=None):
     knobs = {**DEFAULT, **doc.get("shape", {})}
     points = automation.enabled(doc, "tension")
     if points:
@@ -33,28 +33,13 @@ def levels(doc, text, form):
     line = knobs["curve"]
     if not line:
         line = next((v for k, v in PRESETS.items() if k in text), [])
-    for key, up, down in (
-        ("light", "明亮", "暗淡|阴暗|暗色"),
-        ("space", "空旷|空间感|留白", "紧凑"),
-        ("density", "密集|高密度", "稀疏|低密度"),
-    ):
-        if re.search(up, text):
-            knobs[key] = 85
-        if re.search(down, text):
-            knobs[key] = 15
-    if "紧张" in text:
-        knobs["density"] = max(68, knobs["density"])
-    for key, alias in [
-        ("density", "密度"),
-        ("space", "空间感|留白"),
-        ("light", "明暗|亮度"),
-        ("timing", "律动偏移"),
-    ]:
-        value = re.search(r"(?:" + alias + r")\s*[=:：]?\s*(\d+)", text)
-        if value:
-            if int(value[1]) > 100:
-                raise RequestIssue("调节数值请使用 0 到 100。")
-            knobs[key] = int(value[1])
+    if intent is not None:
+        for name in ("density", "light", "space", "timing"):
+            value = getattr(intent, name)
+            if value is not None:
+                knobs[name] = value
+    else:
+        _legacy_knobs(text, knobs)
     count = form["lengthQN"] // 4
     energy = []
     for s in form["sections"]:
@@ -80,6 +65,31 @@ def levels(doc, text, form):
         if line:
             s["energy"] = round(sum(energy[a:b]) / (b - a))
     return knobs, energy, bool(line)
+
+
+def _legacy_knobs(text, knobs):
+    for key, up, down in (
+        ("light", "明亮", "暗淡|阴暗|暗色"),
+        ("space", "空旷|空间感|留白", "紧凑"),
+        ("density", "密集|高密度", "稀疏|低密度"),
+    ):
+        if re.search(up, text):
+            knobs[key] = 85
+        if re.search(down, text):
+            knobs[key] = 15
+    if "紧张" in text:
+        knobs["density"] = max(68, knobs["density"])
+    for key, alias in [
+        ("density", "密度"),
+        ("space", "空间感|留白"),
+        ("light", "明暗|亮度"),
+        ("timing", "律动偏移"),
+    ]:
+        value = re.search(r"(?:" + alias + r")\s*[=:：]?\s*(\d+)", text)
+        if value:
+            if int(value[1]) > 100:
+                raise RequestIssue("调节数值请使用 0 到 100。")
+            knobs[key] = int(value[1])
 
 
 def harmonize(chords, text, energy, span, knobs):
