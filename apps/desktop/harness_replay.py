@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,8 +10,10 @@ import threading
 
 from assistant_engine import compose
 import deepseek
+import edit_contract as ec
 import intent as musical
 import mixing
+import music_keywords as keywords
 import projects
 import semantic_intent
 from session import RequestIssue, ROLES
@@ -66,6 +69,14 @@ class _Playback:
         return deepcopy(item["response"])
 
 
+def _contract(inputs, intent):
+    if intent is None or inputs["control"] or inputs["block"] is not None:
+        return None
+    contract = intent.contract()
+    return replace(contract, origins=tuple(map(tuple, inputs.get("origins", ()))),
+                   preferences=contract.preferences + tuple(map(tuple, inputs.get("references", ()))))
+
+
 def _execute(client, inputs, cancel, progress):
     # Use the same generation, review and mix paths for both record and replay.
     doc = inputs["doc"]
@@ -75,9 +86,11 @@ def _execute(client, inputs, cancel, progress):
     control, genre, block = inputs["control"], inputs["genre"], inputs["block"]
     legacy = "intent" not in inputs
     intent = None if legacy else musical.Intent.from_packet(inputs["intent"])
+    contract = _contract(inputs, intent)
     if client is None:
         edit = compose(
-            *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy
+            *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy,
+            contract=contract,
         )
     else:
         edit = deepseek.generate(
@@ -93,11 +106,17 @@ def _execute(client, inputs, cancel, progress):
             instruments=inputs["instruments"],
             intent=intent,
             legacy=legacy,
+            contract=contract,
         )
     if not control and block is None:
         edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
     elif "mix" in doc:
         edit.score["mix"] = deepcopy(doc["mix"])
+    if getattr(edit, "contract", None):
+        try:
+            edit.checks = edit.contract.verify(doc, edit.score, bpm=inputs["bpm"])
+        except ec.TrackIssue as exc:
+            raise exc.user_issue() from exc
     return edit
 
 
@@ -124,7 +143,7 @@ def _same_source(doc, intent, previous):
     before = previous["input"]["intent"]
     adjustable = {*musical.RANGES, *musical.SWITCHES, "tension"}
     return all(
-        before[k] == v for k, v in intent.packet().items() if k not in adjustable
+        before.get(k) == v for k, v in intent.packet().items() if k not in adjustable
     )
 
 
@@ -155,12 +174,21 @@ def record(
     if partial and intent is not None:
         raise RequestIssue("单独调节音乐意图只适用于整曲创作。")
     prompt = request
+    generation = None
+    references = []
     if isinstance(intent, semantic_intent.Document):
         prompt = intent.raw
         generation = intent.compile()
         intent, request = generation.intent, generation.request
         genre = AUTO if intent.genre == musical.FREE else intent.genre
     else:
+        if intent is None and not partial:
+            # Only direct generation uses the original text. Never recover rejected
+            # descriptions from a semantic draft or a frozen intent file.
+            for hit in keywords.scan(prompt):
+                if keywords.BY_ID[hit.id].support == keywords.REFERENCE:
+                    label = ("不要" if hit.negated else "") + hit.text
+                    references.append((hit.id, label, 1, None))
         intent = intent or musical.parse(prompt, AUTO if partial else genre, partial=partial)
         if recorder and not partial:
             request = musical.cloud_request(prompt)
@@ -186,6 +214,10 @@ def record(
         history=deepcopy(history) if recorder else [],
         instruments={str(i): name for i, name in instruments.items()},
     )
+    if generation:
+        inputs.update(origins=generation.origins, references=generation.references)
+    elif references:
+        inputs["references"] = references
     edit = _execute(recorder, inputs, cancel or threading.Event(), progress)
     run = dict(
         schema=SCHEMA,
@@ -200,6 +232,20 @@ def record(
 
 def accepted(run, proposal, candidate):
     """Remember the user's per-track A/B choices, not a second copy of the score."""
+    inputs = run["input"]
+    if "intent" in inputs:
+        contract = _contract(inputs, musical.Intent.from_packet(inputs["intent"]))
+        if contract:
+            plan = run["result"].get("plan") or {}
+            extra = plan.get("constraints")
+            if extra:
+                contract = contract.merge(dict(extra, forbidden=list(extra["forbidden"])))
+            contract.verify(inputs["doc"], candidate, bpm=inputs["bpm"])
+        elif inputs["doc"]["locks"] != candidate["locks"]:
+            raise ec.TrackIssue("选区锁定记录发生变化，请恢复原轨。")
+        # Exact pitch edits may change a velocity-locked note's pitch. The
+        # project validator compares each locked field against its stored value.
+        _project(inputs, candidate)
     kept = [r for r in ROLES if proposal[r] != candidate[r]]
     if not kept:
         return run
@@ -271,14 +317,14 @@ def replay(run):
             if role == "keys":
                 edit.score["harmony"] = inputs["doc"]["harmony"].copy()
         if getattr(edit, "contract", None):
-            edit.contract.verify(inputs["doc"], edit.score)
+            edit.checks = edit.contract.verify(inputs["doc"], edit.score, bpm=inputs["bpm"])
         _project(inputs, edit.score)
         if _json(_result(edit, run)) != _json(run["result"]):
             raise ReplayError("回放乐谱、创作计划或调用记录与录制结果不一致。")
         return edit
     except ReplayError:
         raise
-    except RequestIssue as exc:
+    except (RequestIssue, ec.TrackIssue) as exc:
         raise ReplayError(f"离线回放未完成。{exc}") from exc
     except (
         ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError

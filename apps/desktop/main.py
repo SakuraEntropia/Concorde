@@ -84,6 +84,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.past = []
         self.redos = []
         self.status = "就绪"
+        self.checks = ()
         self.message = ""
         self.inline = False
         self.modern = True
@@ -859,6 +860,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.button(
             S - 135, H - 23, 56, 21, "教程", lambda: onboarding.show(self), UP, INK, 11
         )
+        if self.checks:
+            failed = any(x.problem for x in self.checks)
+            self.button(S - 217, H - 23, 78, 21, "查看冲突" if failed else "约束检查",
+                        self.show_checks, UP, RED if failed else MINT, 11)
         onboarding.highlight(self)
         self.cursor = c.create_line(L, 69, L, self.divider, fill="#f0f1f5", width=1)
         self.roll_cursor = c.create_line(
@@ -1501,6 +1506,29 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.roll.left, self.roll.beats = left, beats
         self.draw()
 
+    def show_checks(self):
+        title = "B 版逐轨组合" if self.preview else "最近一次生成"
+        window, box = cloud_panel.dialog(self.root, "Concorde  /  约束检查")
+        ttk.Label(box, text=title, font=("", 14, "bold")).grid(sticky="w", pady=(0, 10))
+        area = tk.Text(box, wrap="word", width=72, height=17, padx=12, pady=10,
+                       bg=PANEL, fg=INK, spacing3=6, font=(FONT, 11))
+        area.grid(row=1, column=0)
+        scroll = ttk.Scrollbar(box, command=area.yview)
+        scroll.grid(row=1, column=1, sticky="ns")
+        area.configure(yscrollcommand=scroll.set)
+        sources = dict(project="工程锁", explicit="明确要求", manual="手动", ai="AI 建议",
+                       local="本地建议", inferred="推断", legacy="旧版", plan="模型附加限制",
+                       unresolved="未识别")
+        for status, color in (("未满足", RED), ("已满足", MINT), ("仅供参考", MUTED)):
+            area.tag_configure(status, foreground=color)
+            for item in self.checks:
+                if item.status == status:
+                    source = sources.get(item.source, item.source)
+                    area.insert("end", f"{item.describe()} 〔{source}〕\n", status)
+        area.configure(state="disabled")
+        ttk.Button(box, text="关闭", command=window.destroy).grid(row=2, sticky="e", pady=(10, 0))
+        cloud_panel.place(window, area)
+
     def toggle_part(self, role):
         if not self.preview:
             return
@@ -1512,6 +1540,14 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.before = False
         self.select_track(NAMES.index(role))
         self.status = "已更新 B 版"
+        if self.proposal_contract:
+            self.checks = self.proposal_contract.checks(self.doc, self.preview, bpm=self.active_bpm())
+            problem = next((x for x in self.checks if x.problem), None)
+            if problem:
+                self.status = "当前组合未满足要求 · 请查看冲突"
+                self.message = problem.problem
+            else:
+                self.message = "已更新组合，可试听或采纳。"
         self.draw()
 
     def update_transcript(self):
@@ -1578,6 +1614,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.inline = False
         self.c.focus_set()
         self.busy = True
+        self.checks = ()
         self.status = "正在写歌…" if not self.control else "正在改写…"
         self.message = ""
         self.draw()
@@ -1622,6 +1659,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 edit, run = f.result()
             except RequestIssue as ex:
                 self.pending_block = block
+                self.checks = getattr(ex, "checks", ())
                 self.message = str(ex)
                 self.status = "原稿已保留"
             except Exception:
@@ -1648,6 +1686,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.proposal = edit.score
                 self.preview = self.proposal.copy()
                 self.proposal_contract = getattr(edit, "contract", None)
+                self.checks = getattr(edit, "checks", ())
                 if block:
                     self.span = block[1]
                 self.message = edit.summary
@@ -1690,19 +1729,21 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         bpm = self.pending_run["input"]["intent"]["bpm"] or self.bpm
         changed = candidate != self.doc or bpm != self.bpm
         contract = getattr(self, "proposal_contract", None)
-        if contract and candidate != self.doc:
-            try:
-                contract.verify(self.doc, candidate)
-                deepseek.validate(candidate)
-            except ValueError:
-                self.status = "当前组合与保护范围冲突，请重新选择音轨"
-                self.draw()
-                return
         offline_song = not self.cloud and not self.control
-        if changed or offline_song:
-            self.last_run = harness_replay.accepted(
-                self.pending_run, self.proposal, candidate
-            )
+        try:
+            if contract:
+                self.checks = contract.verify(self.doc, candidate, bpm=bpm)
+            if changed or offline_song:
+                self.last_run = harness_replay.accepted(
+                    self.pending_run, self.proposal, candidate
+                )
+        except ValueError as exc:
+            self.checks = getattr(exc, "checks", ())
+            self.status = "当前组合与保护范围冲突，请重新选择音轨"
+            self.message = next((x.problem for x in self.checks if x.problem),
+                                "组合后的工程无效，请切回改稿或放弃本次修改。")
+            self.draw()
+            return
         self.pending_run = None
         self.preview = self.proposal = self.previous_view = None
         self.before = False
@@ -1763,6 +1804,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.stop()
             self.role, self.sel, self.head, self.roll = self.previous_view
             self.previous_view = None
+        self.checks = ()
         self.status = "已放弃改稿，保留原版"
         self.message = self.status
         self.c.focus_set()

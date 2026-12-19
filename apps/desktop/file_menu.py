@@ -325,6 +325,7 @@ class FileMenu:
     def load_project(self, path, data):
         self.stop()
         self.composer.reset()
+        self.checks = ()
         self.last_run = self.pending_run = None
         if self.panel:
             self.panel.close()
