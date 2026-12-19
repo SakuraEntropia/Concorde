@@ -169,7 +169,7 @@ def open_program(panel):
         desk.span = (0, result.score["lengthQN"])
         desk.head = 0
         desk.message = "已采纳音乐程序 · 可撤销，按空格试听"
-        desk.commit(result.score, desk.message, bpm=result.bpm)
+        desk.commit(result.score, desk.message, bpm=result.bpm, version="音乐程序")
         desk.fit()
 
     def button(label, command):

@@ -11,6 +11,7 @@ import cloud_panel
 import harness_replay
 import intent_panel
 from plugin_panel import confirm_rack
+from history_session import HistorySession
 
 FILTER = [("Concorde 工程", "*.concorde")]
 RUN_FILTER = [("Concorde 生成记录", "*.concorde-run")]
@@ -23,13 +24,15 @@ def blank_score():
     return d
 
 
-class FileMenu:
+class FileMenu(HistorySession):
     path = None
     title = "未命名"
 
     def init_files(self, mod, shortcut):
         self.last_run = self.pending_run = None
+        self.protected = set()
         self.saved = self.snapshot()
+        self.init_versions()
         self.shortcut = shortcut
         for key, fn in (
             ("n", self.new_file),
@@ -45,6 +48,7 @@ class FileMenu:
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
+            trackLocks=sorted(self.protected),
             rack=self.rack,
             control=self.control,
             modern=self.modern,
@@ -55,7 +59,7 @@ class FileMenu:
 
     @property
     def dirty(self):
-        return self.snapshot() != self.saved
+        return self.snapshot() != self.saved or self.versions.token != self.saved_revision
 
     def file_menu(self):
         menu = tk.Menu(self.root, tearoff=False)
@@ -80,6 +84,8 @@ class FileMenu:
             recent.add_command(label="暂无最近工程", state="disabled")
         menu.add_cascade(label="最近打开", menu=recent)
         menu.add_separator()
+        menu.add_command(label="创作历史…", command=self.show_history)
+        self.recovery_menu(menu)
         action("保存工程", self.save_file, "S")
         action("另存为…", lambda: self.save_file(True), "Shift+S")
         menu.add_separator()
@@ -157,7 +163,9 @@ class FileMenu:
             target = Path(name)
         data = self.snapshot()
         try:
-            projects.save(target, data)
+            graph = self.versions.fork()
+            graph.ensure(data)
+            projects.save(target, graph.document(data))
         except (ValueError, OSError):
             messagebox.showerror(
                 "未保存", "请检查工程内容、磁盘空间或保存位置。", parent=self.root
@@ -165,6 +173,9 @@ class FileMenu:
             return False
         self.path = target
         self.title = target.stem
+        self.versions = graph
+        self.saved_revision = graph.token
+        self.recovery.retire()
         self.saved = data
         projects.remember(target)
         self.status = "工程已保存"
@@ -334,6 +345,7 @@ class FileMenu:
             self.panel.close()
         self.rack = data.get("rack", {})
         self.doc = data["score"]
+        self.protected = set(data.get("trackLocks", ()))
         self.turns = []
         self.turn_log = {}
         self.rack_log = {}
@@ -357,5 +369,7 @@ class FileMenu:
         self.message = self.history = ""
         self.status = "已打开工程" if path else "空白工程 · 输入要求生成完整编曲"
         self.saved = self.snapshot()
+        self.recovery.retire()
+        self.set_versions(dict(self.saved, history=data["history"]) if "history" in data else self.saved)
         self.c.focus_set()
         self.fit()

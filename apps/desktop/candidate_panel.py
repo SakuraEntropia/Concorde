@@ -312,8 +312,10 @@ def draw_panel(d, colors):
     active = "A" if d.before else d.selected
     mixed = d.selected == "M"
     half = (w - 6) / 2
-    choice(d, x, 65, half, "候选方案", lambda: d.select_take(d.last_card), not mixed, 30)
-    choice(d, x + half + 6, 65, half, "自由组合", d.show_mix, mixed, 30)
+    third = (w - 12) / 3
+    choice(d, x, 65, third, "候选方案", lambda: d.select_take(d.last_card), not mixed, 30)
+    choice(d, x + third + 6, 65, third, "自由组合", d.show_mix, mixed, 30)
+    choice(d, x + 2 * (third + 6), 65, third, "帮我选", d.show_recommendations, False, 30)
     letters = list(d.manager.versions) + ["M"]
     step = (w + 5) / len(letters)
     for i, key in enumerate(letters):

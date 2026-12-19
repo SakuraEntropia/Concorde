@@ -48,9 +48,10 @@ def smoke():
     def widget_click(button):
         root.update()
         x, y = button.winfo_width() // 2, button.winfo_height() // 2
-        # Avoid desktop overlays that obscure the bottom-right of wide windows.
+        # A different application's window can obscure the generated click.
+        # Keep the native hit test, raising only the smoke window while testing.
         if root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y) is None:
-            root.geometry(f"-{max(0, root.winfo_screenwidth() - 1050)}+0")
+            root.attributes("-topmost", True)
             root.update()
         assert (
             root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y)
@@ -59,6 +60,7 @@ def smoke():
         for seq in ("<Enter>", "<ButtonPress-1>", "<ButtonRelease-1>"):
             button.event_generate(seq, x=x, y=y)
             root.update()
+        root.attributes("-topmost", False)
 
     def slide(level):
         m.c.event_generate(
@@ -75,7 +77,7 @@ def smoke():
 
     try:
         for width, height in [(1020, 650), (1350, 830)]:
-            root.geometry(f"{width}x{height}")
+            root.geometry(f"{width}x{height}+0+0")
             root.update()
             slide(0)
             assert m.entry.winfo_height() > 100
@@ -331,9 +333,15 @@ def smoke():
             widget_click(m.submit)
             wait()
             assert all(m.doc[r] for r in ROLES) and not m.preview and m.dirty
+            accepted = m.versions.head
             m.undo()
-            assert not m.dirty
-            with patch("file_menu.filedialog.askopenfilename", return_value=str(dest)):
+            # The score returned to its saved state, but the new branch still needs saving.
+            assert m.snapshot() == m.saved and m.dirty
+            assert accepted in m.versions.nodes and m.versions.head != accepted
+            with (
+                patch("file_menu.messagebox.askyesnocancel", return_value=False),
+                patch("file_menu.filedialog.askopenfilename", return_value=str(dest)),
+            ):
                 click(358, 27)
             assert m.snapshot() == expected and not m.dirty
             other.write_text("bad")

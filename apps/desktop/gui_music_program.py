@@ -129,7 +129,9 @@ def smoke(_ask, _recent, _stop, start):
             assert len(desk.past) == 1 and not desk.cloud.mock_calls
             with patch("file_menu.filedialog.asksaveasfilename", return_value=str(saved)):
                 assert desk.save_file(save_as=True)
-            assert projects.read(saved) == desk.snapshot()
+            reopened = projects.read(saved)
+            assert reopened.pop("history")["head"] == desk.versions.head
+            assert reopened == desk.snapshot()
             desk.undo()
             assert desk.snapshot() == before[0]
             desk.undo(True)

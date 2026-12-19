@@ -277,6 +277,8 @@ class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation
         if hasattr(self, "audition"):
             self.audition.stop()
         self.closed = True
+        self.recovery.retire()
+        self.recovery.close()
         self.cloud = None
         self.future = None
         self.stop()
@@ -1414,8 +1416,9 @@ class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation
             )
         return self.rack
 
-    def commit(self, d, status="已编辑", rack=None, bpm=None):
+    def commit(self, d, status="已编辑", rack=None, bpm=None, *, version=None):
         self.stop()
+        self.log_edit(self.redos)
         self.rack_log[id(self.doc)] = self.rack
         self.tempo_log.pop(id(d), None)
         if bpm is not None and bpm != self.bpm:
@@ -1430,6 +1433,11 @@ class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation
         self.doc = d
         self.turn_log[id(d)] = self.turns.copy()
         self.sync_length()
+        if version:
+            try:
+                self.versions.ensure(self.snapshot(), version)
+            except ValueError:
+                status += " · 未能记录快照，请检查历史容量和工程内容"
         self.status = status
         self.draw()
 
@@ -1441,8 +1449,10 @@ class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation
             tempo = self.tempo_log.get(id(a[-1] if redo else self.doc))
             if tempo and self.bpm == tempo[0 if redo else 1]:
                 self.bpm = tempo[1 if redo else 0]
+            self.log_edit()
             b.append(self.doc)
             self.doc = a.pop()
+            self.follow_edit(b[-1], redo)
             self.rack = self.rack_log.get(id(self.doc), self.rack)
             if self.panel:
                 self.panel.refresh()
@@ -1757,7 +1767,7 @@ class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation
         rack = orchestra.arrange(
             self.rack, candidate, getattr(self, "plan", {}).get("patches", {})
         )
-        self.commit(candidate, self.message, rack, bpm=bpm)
+        self.commit(candidate, self.message, rack, bpm=bpm, version="采纳改稿")
 
     def cancel(self):
         if self.composer.visible:

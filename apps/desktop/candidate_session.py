@@ -195,7 +195,7 @@ class CandidateSession(PreviewEngine):
         self.checks = checks
         name = "自由组合" if take.label == "M" else "候选 " + take.label
         self.message = f"已采纳{name} · 可撤销"
-        self.commit(score, self.message, rack, bpm=bpm)
+        self.commit(score, self.message, rack, bpm=bpm, version=name)
 
     def adopt_card(self, letter):
         if self.regenerating:
