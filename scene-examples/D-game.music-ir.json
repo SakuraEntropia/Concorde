@@ -1,0 +1,430 @@
+{
+  "raw_text": "开头是废墟和远景，逐渐出现敌人，第10秒进入战斗，第20秒Boss登场，需要压迫感，最后突然黑屏。",
+  "scene": {
+    "type": "游戏PV",
+    "source": "rule",
+    "characters": [
+      "敌人",
+      "Boss"
+    ],
+    "shots": [
+      "开头是废墟和远景",
+      "最后突然黑屏"
+    ],
+    "emotions": [
+      "逐渐出现敌人",
+      "需要压迫感"
+    ],
+    "purpose": [
+      "需要压迫感"
+    ],
+    "ending": "最后突然黑屏",
+    "restrictions": []
+  },
+  "narrative_events": [
+    {
+      "text": "开头是废墟和远景",
+      "kind": "shot",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "逐渐出现敌人",
+      "kind": "emotion",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "第10秒进入战斗",
+      "kind": "action",
+      "start": 10.0,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "第20秒Boss登场",
+      "kind": "action",
+      "start": 20.0,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "需要压迫感",
+      "kind": "emotion",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "最后突然黑屏",
+      "kind": "shot",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    }
+  ],
+  "global_settings": {
+    "genre": "配乐"
+  },
+  "bpm": 108,
+  "bars": 16,
+  "time_markers": [
+    {
+      "target_seconds": 10.0,
+      "target_tick": 8640,
+      "bar": 5,
+      "bar_seconds": 8.88888888888889,
+      "deviation": -1.1111111111111107,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    },
+    {
+      "target_seconds": 20.0,
+      "target_tick": 17280,
+      "bar": 10,
+      "bar_seconds": 20.0,
+      "deviation": 0.0,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    }
+  ],
+  "music_concepts": [
+    "hit_point",
+    "hit_point",
+    "ostinato",
+    "drone",
+    "crescendo",
+    "dramatic_accent",
+    "abrupt_cutoff",
+    "pedal_point"
+  ],
+  "accepted_suggestions": [
+    "hit:0",
+    "hit:1",
+    "pulse",
+    "atmosphere",
+    "rise",
+    "boss",
+    "cut"
+  ],
+  "rejected_suggestions": [
+    "tension"
+  ],
+  "locked_parameters": {},
+  "timeline_events": [
+    {
+      "id": "hit:0",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让这一刻落在画面上",
+      "reason": "第10秒进入战斗",
+      "alternatives": [
+        "hit_point"
+      ],
+      "confirmed": true,
+      "concept_id": "hit_point",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "start": 10.0,
+      "end": 10.555555555555555,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180,
+        "start": 10.0,
+        "end": 10.555555555555555,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "hit:1",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让这一刻落在画面上",
+      "reason": "第20秒Boss登场",
+      "alternatives": [
+        "hit_point"
+      ],
+      "confirmed": true,
+      "concept_id": "hit_point",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "start": 20.0,
+      "end": 20.555555555555557,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180,
+        "start": 20.0,
+        "end": 20.555555555555557,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "pulse",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让战斗持续向前冲",
+      "reason": "用反复节奏推动动作",
+      "alternatives": [
+        "ostinato"
+      ],
+      "confirmed": true,
+      "concept_id": "ostinato",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 55,
+        "velocity": 80,
+        "duration": 180,
+        "interval": 5,
+        "complexity": 2
+      },
+      "start": 10.0,
+      "end": 14.444444444444445,
+      "track": "pluck",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 55,
+        "velocity": 80,
+        "duration": 180,
+        "interval": 5,
+        "complexity": 2,
+        "start": 10.0,
+        "end": 14.444444444444445,
+        "track": "pluck"
+      }
+    },
+    {
+      "id": "atmosphere",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让空旷的画面透出不安",
+      "reason": "用持续低音铺底",
+      "alternatives": [
+        "drone"
+      ],
+      "confirmed": true,
+      "concept_id": "drone",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 36,
+        "velocity": 60,
+        "duration": 1920
+      },
+      "start": 0,
+      "end": 10.0,
+      "track": "bass",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 36,
+        "velocity": 60,
+        "duration": 1920,
+        "start": 0,
+        "end": 10.0,
+        "track": "bass"
+      }
+    },
+    {
+      "id": "rise",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让危险慢慢逼近",
+      "reason": "使用全曲渐强曲线",
+      "alternatives": [
+        "crescendo"
+      ],
+      "confirmed": true,
+      "concept_id": "crescendo",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "tension": "渐强"
+      },
+      "start": 0,
+      "end": 35.55555555555556,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "tension": "渐强",
+        "start": 0,
+        "end": 35.55555555555556,
+        "track": "all"
+      }
+    },
+    {
+      "id": "boss",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让登场更有分量",
+      "reason": "叠加低音重击",
+      "alternatives": [
+        "dramatic_accent"
+      ],
+      "confirmed": true,
+      "concept_id": "dramatic_accent",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 43,
+        "velocity": 117,
+        "duration": 360
+      },
+      "start": 20.0,
+      "end": 20.555555555555557,
+      "track": "bass",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 43,
+        "velocity": 117,
+        "duration": 360,
+        "start": 20.0,
+        "end": 20.555555555555557,
+        "track": "bass"
+      }
+    },
+    {
+      "id": "cut",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "在黑屏处突然切断",
+      "reason": "尾部留半拍静默",
+      "alternatives": [
+        "abrupt_cutoff"
+      ],
+      "confirmed": true,
+      "concept_id": "abrupt_cutoff",
+      "execution_level": "DIRECT",
+      "parameters": {},
+      "start": 35.27777777777778,
+      "end": 35.55555555555556,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "start": 35.27777777777778,
+        "end": 35.55555555555556,
+        "track": "all"
+      }
+    },
+    {
+      "id": "tension",
+      "origin": "rule",
+      "source": "rule",
+      "label": "让紧张感一直悬着",
+      "reason": "可用低音、节奏或不协和音程",
+      "alternatives": [
+        "pedal_point",
+        "ostinato",
+        "chromaticism",
+        "minor_second_dissonance"
+      ],
+      "confirmed": false,
+      "concept_id": "pedal_point",
+      "execution_level": "APPROXIMATE",
+      "parameters": {},
+      "start": 0,
+      "end": 35.55555555555556,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "start": 0,
+        "end": 35.55555555555556,
+        "track": "all"
+      }
+    }
+  ],
+  "track_constraints": {
+    "cues": [],
+    "forbidden": [],
+    "locked_notes": [],
+    "protected_bars": 0,
+    "inferred_entries": []
+  },
+  "hard_constraints": [],
+  "soft_preferences": [
+    "逐渐出现敌人",
+    "需要压迫感"
+  ],
+  "base_intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  },
+  "execution_capabilities": {
+    "hit_point": "CONSTRAINED",
+    "ostinato": "CONSTRAINED",
+    "drone": "CONSTRAINED",
+    "crescendo": "APPROXIMATE",
+    "dramatic_accent": "CONSTRAINED",
+    "abrupt_cutoff": "DIRECT",
+    "pedal_point": "APPROXIMATE"
+  },
+  "warnings": [
+    "未指定长度，采用 16 小节"
+  ],
+  "meter": "4/4",
+  "ppq": 480,
+  "schema": "concorde.music-ir/1",
+  "intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 108,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": "渐强",
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  }
+}

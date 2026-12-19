@@ -100,8 +100,39 @@ class Cursor:
         self.allowed = []
 
 
+def cpu_int8(model, torch, lora_type):
+    """Merge and pack one projection at a time. Keep embeddings and digit head in BF16."""
+    from torch.ao.nn.quantized.dynamic import Linear
+    from torch.ao.quantization import per_channel_dynamic_qconfig
+
+    class Projection(torch.nn.Module):
+        def __init__(self, layer):
+            super().__init__()
+            layer.qconfig = per_channel_dynamic_qconfig
+            self.packed = Linear.from_float(layer.float())
+
+        def forward(self, x):
+            return self.packed(x.float()).to(x.dtype)
+
+    def pack(module):
+        for key, layer in module.named_children():
+            if isinstance(layer, lora_type):
+                layer.merge()
+                layer = layer.get_base_layer()
+            if isinstance(layer, torch.nn.Linear):
+                setattr(module, key, Projection(layer))
+            else:
+                pack(layer)
+
+    # The PEFT wrapper is no longer needed after replacing each LoRA projection.
+    base = model.get_base_model()
+    with torch.no_grad():
+        pack(base.model)
+    return base.eval()
+
+
 class Engine:
-    def __init__(self, version):
+    def __init__(self, version, adapter=None, expected_sha256=None):
         import torch
         import listen
         import train
@@ -114,8 +145,21 @@ class Engine:
                      and torch.cuda.is_available() and torch.cuda.is_bf16_supported())
         path = Path("ml/models") / f"concorde-midi-{version}"
         large = version == "v3"
+        if large and self.cuda and not os.getenv("CONCORDE_MIDI_DEVICE"):
+            # Allow room for a merged BF16 base, KV cache and temporary projections.
+            self.cuda = torch.cuda.mem_get_info()[0] >= 17 * 1024**3
+        if adapter is not None:
+            check(large)
+            sys.path.append(str(Path(__file__).resolve().parents[2] / "apps/desktop"))
+            import midi_adapters
+            try:
+                path = midi_adapters.resolve(adapter)
+            except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+                raise Invalid("本地 LoRA 权重或配置校验失败，原稿已保留。") from exc
         dtype = torch.bfloat16 if self.cuda or large else torch.float32
         self.sha = train.digest(path / "adapter_model.safetensors")
+        if expected_sha256 is not None and self.sha != expected_sha256:
+            raise Invalid("本地模型权重与选择的版本不一致，原稿已保留。")
         if self.cuda:
             model, self.tok = listen.load(path)
         else:
@@ -132,13 +176,18 @@ class Engine:
                 attn_implementation="sdpa", use_safetensors=True,
             )
             model = train.restore_adapter(base, path, False)
-        # PEFT 0.10 promotes a merged projection to FP32. Recast each one
-        # immediately to avoid holding a full 7B model in FP32 on CPU or GPU.
-        for layer in model.modules():
-            if isinstance(layer, LoraLayer):
-                layer.merge()
-                layer.get_base_layer().to(dtype=dtype)
-        self.net = model.unload().eval()
+        if large and not self.cuda and os.getenv("CONCORDE_MIDI_CPU_INT8") == "1":
+            self.net = cpu_int8(model, torch, LoraLayer)
+            self.runtime = "cpu-int8"
+        else:
+            # PEFT 0.10 promotes a merged projection to FP32. Recast each one
+            # immediately to avoid holding a full 7B model in FP32 on CPU or GPU.
+            for layer in model.modules():
+                if isinstance(layer, LoraLayer):
+                    layer.merge()
+                    layer.get_base_layer().to(dtype=dtype)
+            self.net = model.unload().eval()
+            self.runtime = "cuda-bf16" if self.cuda else ("cpu-bf16" if large else "cpu-fp32")
         self.device = self.net.device
         self.pad = self.tok.pad_token_id
 
@@ -226,13 +275,16 @@ class Engine:
                 self.score(batch, scores)
             for batch in groups(cursors, lambda r: r[1].width, 8192 if self.cuda else LIMIT):
                 self.decode(batch, generated)
-        return dict(scores=scores, generated=generated, sha256=self.sha)
+        return dict(scores=scores, generated=generated, sha256=self.sha, runtime=self.runtime)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Concorde MIDI desktop worker")
     parser.add_argument("--version", choices=("v2", "v3"), default="v2")
-    version = parser.parse_args().version
+    parser.add_argument("--adapter", help="Registered v3 model identifier, never a filesystem path")
+    parser.add_argument("--expected-sha256", help="Verify the selected LoRA before loading the base")
+    args = parser.parse_args()
+    version = args.version
     # Some native libraries print during import. Keep the protocol on its own FD.
     output = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
@@ -246,7 +298,7 @@ def main():
             jobs = data.get("jobs") if isinstance(data, dict) else None
             validate(jobs)
             if engine is None:
-                engine = Engine(version)
+                engine = Engine(version, args.adapter, args.expected_sha256)
             reply = engine.run(jobs)
         except Invalid as exc:
             reply = dict(error=str(exc))

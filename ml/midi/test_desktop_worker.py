@@ -31,6 +31,37 @@ def exchange(*requests):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_cpu_int8_merges_lora_and_keeps_cache(self):
+        try:
+            import torch
+            from transformers import Qwen2Config, Qwen2ForCausalLM
+            from peft import LoraConfig, get_peft_model
+            from peft.tuners.lora import LoraLayer
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        if torch.backends.quantized.engine == "none":
+            self.skipTest("needs a CPU quantization backend")
+        with torch.random.fork_rng(devices=[]), torch.no_grad():
+            torch.manual_seed(123)
+            cfg = Qwen2Config(hidden_size=64, intermediate_size=128, num_hidden_layers=2,
+                              num_attention_heads=4, num_key_value_heads=2, vocab_size=256)
+            base = Qwen2ForCausalLM(cfg).to(torch.bfloat16).eval()
+            adapter = LoraConfig(r=8, lora_alpha=16, target_modules=["q_proj", "gate_proj"])
+            model = get_peft_model(base, adapter)
+            x = torch.arange(20).view(1, -1)
+            original = model(x).logits
+            for name, p in model.named_parameters():
+                if "lora_B" in name:
+                    p.fill_(0.15)
+            reference = model(x).logits
+            net = worker.cpu_int8(model, torch, LoraLayer)
+            self.assertFalse(any(isinstance(layer, LoraLayer) for layer in net.modules()))
+            out = net(x, use_cache=True)
+            self.assertTrue(torch.isfinite(out.logits).all())
+            self.assertLess((out.logits-reference).norm(), (original-reference).norm())
+            tail = net(torch.tensor([[3]]), past_key_values=out.past_key_values)
+            self.assertEqual(tail.logits.shape, (1, 1, 256))
+
     def test_cursor_chooses_only_legal_digits_and_delimiters(self):
         for velocity in (1, 10, 101):
             prompt_ids = [88]

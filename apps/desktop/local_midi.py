@@ -9,6 +9,7 @@ import threading
 import time
 
 from session import ROOT, RequestIssue
+import midi_adapters
 
 
 MODEL = "Concorde MIDI v2"
@@ -30,7 +31,14 @@ def checksum(model):
         return WEIGHTS
     if model == MODELS["v3"]:
         return "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e"
+    match = midi_adapters.MODEL.fullmatch(model) if isinstance(model, str) else None
+    if match:
+        return match[2]
     raise RequestIssue("本地模型版本无法识别。")
+
+
+def is_v3(model):
+    return model == MODELS["v3"] or (isinstance(model, str) and bool(midi_adapters.MODEL.fullmatch(model)))
 
 
 def installed(version):
@@ -57,11 +65,20 @@ class Client:
     model = MODEL
     local_midi = True
 
-    def __init__(self, version=None):
+    def __init__(self, version=None, *, adapter_name=None):
         large = (folder("v3") / "adapter_model.safetensors").is_file() and installed("v3")
         self.version = version or ("v3" if large or not BASES["v2"].is_file() else "v2")
         self.model = MODELS[self.version]
         self.adapter = folder(self.version) / "adapter_model.safetensors"
+        self.adapter_name = adapter_name
+        if adapter_name is not None:
+            if self.version != "v3":
+                raise RequestIssue("自训练卡点模型需要 v3 基座。")
+            try:
+                self.model = midi_adapters.identity(adapter_name)
+            except (OSError, ValueError) as exc:
+                raise RequestIssue("本地 LoRA 未注册或登记文件已损坏。") from exc
+            self.adapter = midi_adapters.REGISTRY / adapter_name / midi_adapters.WEIGHT
         self._process = None
         self._serial = threading.Lock()
         self._state = threading.Lock()
@@ -71,6 +88,10 @@ class Client:
                 and WORKER.is_file() and installed(self.version))
 
     def setup_hint(self):
+        if self.adapter_name and not self.adapter.is_file():
+            return "本地 LoRA 文件缺失，请核对登记目录。"
+        if self.version == "v3" and any(BASES["v3"].parent.glob("*.safetensors.part")):
+            return "7B 基座仍在下载，请等待四个分片校验完成后重试。"
         if not self.adapter.is_file() or not WORKER.is_file():
             return "请在包含 ml/midi 和本地模型权重的完整 Concorde 仓库中启动。"
         if self.adapter.stat().st_size <= 1024 or not installed(self.version):
@@ -89,11 +110,16 @@ class Client:
                     if key.upper().endswith(("_API_KEY", "_TOKEN")):
                         env.pop(key)
                 python = interpreter()
+                env.setdefault("HF_HOME", str(LOCAL / "hf-cache"))
                 env.pop("PYTHONPATH", None)
                 if python == sys.executable and (LOCAL / "deps").is_dir():
                     env["PYTHONPATH"] = str(LOCAL / "deps")
+                cmd = [python, "-u", str(WORKER), "--version", self.version,
+                       "--expected-sha256", checksum(self.model)]
+                if self.adapter_name:
+                    cmd.extend(["--adapter", self.model])
                 self._process = subprocess.Popen(
-                    [python, "-u", str(WORKER), "--version", self.version], cwd=ROOT, env=env,
+                    cmd, cwd=ROOT, env=env,
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=None if os.getenv("CONCORDE_MIDI_DEBUG") else subprocess.DEVNULL,
                     encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -115,6 +141,8 @@ class Client:
             if cancel.is_set():
                 raise RequestIssue("已取消生成。")
             try:
+                if progress is not None and (self._process is None or self._process.poll() is not None):
+                    progress.put(f"正在校验并加载本地 {self.version} 权重，随后开始首批推理…")
                 proc = self._start()
                 result = Queue()
 

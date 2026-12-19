@@ -28,6 +28,7 @@ class FileMenu:
     title = "未命名"
 
     def init_files(self, mod, shortcut):
+        self.scene_ir, self.scene_log = None, {}
         self.last_run = self.pending_run = None
         self.saved = self.snapshot()
         self.shortcut = shortcut
@@ -49,6 +50,7 @@ class FileMenu:
             bpm=self.bpm,
             mute=self.mute.copy(),
             loop=self.loop,
+            **({"music_ir": self.scene_ir} if getattr(self, "scene_ir", None) else {}),
         )
 
     @property
@@ -333,6 +335,11 @@ class FileMenu:
             self.panel.close()
         self.rack = data.get("rack", {})
         self.doc = data["score"]
+        self.scene_ir, self.scene_log = data.get("music_ir"), {}
+        if getattr(self, "panel_scene", None) is not None:
+            self.panel_scene.close_engine()
+            self.panel_scene.destroy()
+            self.panel_scene = None
         self.turns = []
         self.turn_log = {}
         self.rack_log = {}

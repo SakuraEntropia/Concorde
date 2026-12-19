@@ -28,6 +28,9 @@ def integer(x, low, high):
 def validate(data):
     require(isinstance(data, dict) and data.get("schema") == SCHEMA)
     validate_rack(data.get("rack", {}))
+    if "music_ir" in data:
+        from music_ir import MusicIR
+        MusicIR.from_packet(data["music_ir"])
     require(integer(data.get("bpm"), 50, 190) and integer(data.get("control"), 0, 100))
     require(data["control"] % 20 == 0)
     require(type(data.get("modern")) is bool and type(data.get("loop")) is bool)

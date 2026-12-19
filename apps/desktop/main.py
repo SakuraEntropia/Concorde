@@ -1,5 +1,6 @@
 """Concorde desktop workstation. The local MIDI worker starts on first use."""
 
+import os
 import sys
 import threading
 from queue import SimpleQueue
@@ -293,6 +294,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         if hasattr(self, "audition"):
             self.audition.stop()
         self.closed = True
+        if self.cancel_cloud:
+            self.cancel_cloud.set()
+        if self.panel_scene:
+            self.panel_scene.close_engine()
         if self.local_model:
             self.cloud.close()
         self.cloud = None
@@ -1565,6 +1570,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
 
     def commit(self, d, status="已编辑", rack=None, bpm=None):
         self.stop()
+        self.scene_log[id(self.doc)] = self.scene_ir
+        self.scene_log[id(d)] = self.scene_ir
         self.rack_log[id(self.doc)] = self.rack
         self.tempo_log.pop(id(d), None)
         if bpm is not None and bpm != self.bpm:
@@ -1591,7 +1598,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             if tempo and self.bpm == tempo[0 if redo else 1]:
                 self.bpm = tempo[1 if redo else 0]
             b.append(self.doc)
+            self.scene_log[id(self.doc)] = self.scene_ir
             self.doc = a.pop()
+            self.scene_ir = self.scene_log.get(id(self.doc))
             self.rack = self.rack_log.get(id(self.doc), self.rack)
             if self.panel:
                 self.panel.refresh()
@@ -1696,11 +1705,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             block = self.selected_block()
         return value, block, control, suggest
 
-    def send(self, text=None, *, shape=None, block=None, intent=None, suggest=False, rules_only=False):
+    def send(self, text=None, *, shape=None, block=None, intent=None, suggest=False,
+             rules_only=False, scene_request=None, scene_engine=None):
         if self.preview or self.busy:
             return
         # Scene requests stay offline without changing the project's selected engine.
-        client = None if rules_only else self.cloud
+        client = None if rules_only or scene_request is not None else self.cloud
         local = getattr(client, "local_midi", False)
         value = (text if text is not None else self.entry.get("1.0", "end-1c")).strip()
         control = self.control
@@ -1731,7 +1741,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.entry.focus_set()
             self.draw()
             return
-        if not client and not (rules_only or self.offline):
+        if not client and not (rules_only or self.offline or scene_request is not None):
             cloud_panel.settings(
                 self, resume=lambda: self.send(text, shape=shape, block=block, intent=intent)
             )
@@ -1760,7 +1770,13 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         if client:
             self.status = "本地模型正在构思建议…" if suggest else "理解创作意图…"
             self.draw()
-        f = self.pool.submit(
+        def scene_job(cancel, progress, previous):
+            from generation_engine import RuleEngine
+            engine = scene_engine if scene_engine is not None else RuleEngine()
+            result = engine.generate(scene_request, previous=previous, cancel=cancel, progress=progress)
+            return result.edit, result.run
+
+        f = self.pool.submit(scene_job, self.cancel_cloud, self.progress, self.last_run) if scene_request is not None else self.pool.submit(
             harness_replay.record,
             client,
             original if shape is None else dict(original, shape=shape),
@@ -1785,7 +1801,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             if self.closed or self.future is not f:
                 return
             if not f.done():
-                if client and not self.progress.empty():
+                if not self.progress.empty():
                     self.status = self.progress.get()
                     self.draw()
                 self.root.after(40, done)
@@ -1798,9 +1814,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.pending_block = block
                 self.message = str(ex)
                 self.status = "原稿已保留"
-            except Exception:
+            except Exception as exc:
                 self.pending_block = block
-                self.message = "暂时无法完成这次改写。请稍后重试。"
+                self.message = (f"卡点生成失败（{type(exc).__name__}），请检查本地引擎后重试。"
+                                if scene_request is not None else "暂时无法完成这次改写。请稍后重试。")
                 self.status = "原稿已保留"
             else:
                 if original != self.doc:
@@ -1850,6 +1867,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                     )
                     self.fit(False)
                     self.accept()
+                    if self.last_run is run and scene_request is not None:
+                        self.scene_ir = run["input"]["music_ir"]
+                        self.scene_log[id(self.doc)] = self.scene_ir
+                        self.draw()
                     return
                 first = next(
                     (n for n in edit.score[edit.role] if n not in original[edit.role]),
@@ -1879,7 +1900,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.draw()
                 return
         used_model = self.pending_run["model"] is not None
-        offline_song = not used_model and not self.control
+        scene = "music_ir" in self.pending_run["input"]
+        offline_song = (scene or not used_model) and not self.control
         if changed or offline_song:
             self.last_run = harness_replay.accepted(
                 self.pending_run, self.proposal, candidate
@@ -1901,7 +1923,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             + f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
         )
         self.head = self.span[0]
-        if used_model:
+        if used_model and not scene:
             changed = "、".join(
                 TRACKS[i] for i, r in enumerate(NAMES) if candidate[r] != self.doc[r]
             )
@@ -2141,6 +2163,13 @@ if __name__ == "__main__":
     desk = Desk(root)
     if "--scene" in sys.argv:
         cloud_panel.select_engine(desk, None, "纯规则编配 · 按 F8 打开卡点配乐", offline=True)
+        if os.getenv("CONCORDE_SCENE_7B") == "cue":
+            from scene_examples import tide_project, SCENES
+            desk.load_project(None, tide_project())
+            desk.title = "潮线 · 卡点改编"
+            desk.status = "已锁定《潮线》开头七个音 · 卡点生成后可撤销"
+            desk.entry.insert("1.0", SCENES["B-comic"])
+            desk.draw()
         desk.genre = "配乐"
         root.after(150, desk.open_scene)
     elif "--connect" in sys.argv:

@@ -1,0 +1,398 @@
+{
+  "engine": "concorde.midi.lora/7b",
+  "model_version": "Concorde MIDI v3 · 7B",
+  "applied": {
+    "intent": {
+      "schema": "concorde.intent/1",
+      "genre": "配乐",
+      "bars": 16,
+      "bpm": 108,
+      "density": null,
+      "light": null,
+      "space": null,
+      "timing": null,
+      "tension": "渐强",
+      "legato": null,
+      "pedal": null,
+      "syncopation": null,
+      "ornament": null,
+      "techniques": [],
+      "sections": [],
+      "cues": [],
+      "forbidden": [],
+      "preserveFirstBars": 0,
+      "keepLead": false,
+      "singleLine": false,
+      "requireLastBar": false
+    },
+    "intent_cards": [
+      "rise"
+    ],
+    "events": [
+      {
+        "id": "hit:0",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让这一刻落在画面上",
+        "reason": "第10秒进入战斗",
+        "alternatives": [
+          "hit_point"
+        ],
+        "confirmed": true,
+        "concept_id": "hit_point",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180
+        },
+        "start": 10.0,
+        "end": 10.555555555555555,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180,
+          "start": 10.0,
+          "end": 10.555555555555555,
+          "track": "keys"
+        },
+        "target_seconds": 10.0,
+        "target_tick": 8640,
+        "bar": 5,
+        "bar_seconds": 8.88888888888889,
+        "deviation": -1.1111111111111107,
+        "actual_tick": 8640,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 9120
+      },
+      {
+        "id": "hit:1",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让这一刻落在画面上",
+        "reason": "第20秒Boss登场",
+        "alternatives": [
+          "hit_point"
+        ],
+        "confirmed": true,
+        "concept_id": "hit_point",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180
+        },
+        "start": 20.0,
+        "end": 20.555555555555557,
+        "track": "keys",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 67,
+          "velocity": 108,
+          "duration": 180,
+          "start": 20.0,
+          "end": 20.555555555555557,
+          "track": "keys"
+        },
+        "target_seconds": 20.0,
+        "target_tick": 17280,
+        "bar": 10,
+        "bar_seconds": 20.0,
+        "deviation": 0.0,
+        "actual_tick": 17280,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 17760
+      },
+      {
+        "id": "pulse",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让战斗持续向前冲",
+        "reason": "用反复节奏推动动作",
+        "alternatives": [
+          "ostinato"
+        ],
+        "confirmed": true,
+        "concept_id": "ostinato",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 55,
+          "velocity": 80,
+          "duration": 180,
+          "interval": 5,
+          "complexity": 2
+        },
+        "start": 10.0,
+        "end": 14.444444444444445,
+        "track": "pluck",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 55,
+          "velocity": 80,
+          "duration": 180,
+          "interval": 5,
+          "complexity": 2,
+          "start": 10.0,
+          "end": 14.444444444444445,
+          "track": "pluck"
+        },
+        "target_seconds": 10.0,
+        "target_tick": 8640,
+        "bar": 5,
+        "bar_seconds": 8.88888888888889,
+        "deviation": -1.1111111111111107,
+        "actual_tick": 8640,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 12480
+      },
+      {
+        "id": "atmosphere",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让空旷的画面透出不安",
+        "reason": "用持续低音铺底",
+        "alternatives": [
+          "drone"
+        ],
+        "confirmed": true,
+        "concept_id": "drone",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 36,
+          "velocity": 60,
+          "duration": 1920
+        },
+        "start": 0,
+        "end": 10.0,
+        "track": "bass",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 36,
+          "velocity": 60,
+          "duration": 1920,
+          "start": 0,
+          "end": 10.0,
+          "track": "bass"
+        },
+        "target_seconds": 0,
+        "target_tick": 0,
+        "bar": 1,
+        "bar_seconds": 0.0,
+        "deviation": 0.0,
+        "actual_tick": 0,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 8640
+      },
+      {
+        "id": "boss",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "让登场更有分量",
+        "reason": "叠加低音重击",
+        "alternatives": [
+          "dramatic_accent"
+        ],
+        "confirmed": true,
+        "concept_id": "dramatic_accent",
+        "execution_level": "CONSTRAINED",
+        "parameters": {
+          "pitch": 43,
+          "velocity": 117,
+          "duration": 360
+        },
+        "start": 20.0,
+        "end": 20.555555555555557,
+        "track": "bass",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "pitch": 43,
+          "velocity": 117,
+          "duration": 360,
+          "start": 20.0,
+          "end": 20.555555555555557,
+          "track": "bass"
+        },
+        "target_seconds": 20.0,
+        "target_tick": 17280,
+        "bar": 10,
+        "bar_seconds": 20.0,
+        "deviation": 0.0,
+        "actual_tick": 17280,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 17760
+      },
+      {
+        "id": "cut",
+        "origin": "rule",
+        "source": "confirmed",
+        "label": "在黑屏处突然切断",
+        "reason": "尾部留半拍静默",
+        "alternatives": [
+          "abrupt_cutoff"
+        ],
+        "confirmed": true,
+        "concept_id": "abrupt_cutoff",
+        "execution_level": "DIRECT",
+        "parameters": {},
+        "start": 35.27777777777778,
+        "end": 35.55555555555556,
+        "track": "all",
+        "modified": [],
+        "locked": false,
+        "defaults": {
+          "start": 35.27777777777778,
+          "end": 35.55555555555556,
+          "track": "all"
+        },
+        "target_seconds": 35.27777777777778,
+        "target_tick": 30480,
+        "bar": 16,
+        "bar_seconds": 33.333333333333336,
+        "deviation": -1.9444444444444429,
+        "actual_tick": null,
+        "tolerance_ticks": 1,
+        "alignment_mode": "tick",
+        "end_tick": 30720
+      }
+    ],
+    "first_notes": {
+      "upper": 0.5145833333333333,
+      "lower": 22,
+      "keys": 2,
+      "bass": 0.0,
+      "pluck": 18.0,
+      "drums": 16
+    }
+  },
+  "unexecuted": [],
+  "validation": {
+    "project": true,
+    "contract": true,
+    "review": true,
+    "verdict": "advisory",
+    "warnings": [
+      "未指定长度，采用 16 小节",
+      "保留工程中的 7 项音符锁"
+    ],
+    "generation": {
+      "engine": "concorde.midi.lora/7b",
+      "model": "Concorde MIDI v3 · 7B",
+      "sha256": "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e",
+      "runtime": "cpu-int8",
+      "scope": "upper-at-cues",
+      "started_utc": "2026-12-19T14:41:21+00:00",
+      "elapsed_seconds": 37.5712,
+      "seed": null,
+      "jobs": 2
+    }
+  },
+  "elapsed": 37.67032119999931,
+  "conditions": [
+    {
+      "technique": "hit_point",
+      "category": "影视配乐 Film Scoring",
+      "id": "hit:0",
+      "start_tick": 8640,
+      "end_tick": 9120,
+      "track": "keys",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "locked": false
+    },
+    {
+      "technique": "hit_point",
+      "category": "影视配乐 Film Scoring",
+      "id": "hit:1",
+      "start_tick": 17280,
+      "end_tick": 17760,
+      "track": "keys",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "locked": false
+    },
+    {
+      "technique": "ostinato",
+      "category": "节奏 Rhythm",
+      "id": "pulse",
+      "start_tick": 8640,
+      "end_tick": 12480,
+      "track": "pluck",
+      "parameters": {
+        "pitch": 55,
+        "velocity": 80,
+        "duration": 180,
+        "interval": 5,
+        "complexity": 2
+      },
+      "locked": false
+    },
+    {
+      "technique": "drone",
+      "category": "影视配乐 Film Scoring",
+      "id": "atmosphere",
+      "start_tick": 0,
+      "end_tick": 8640,
+      "track": "bass",
+      "parameters": {
+        "pitch": 36,
+        "velocity": 60,
+        "duration": 1920
+      },
+      "locked": false
+    },
+    {
+      "technique": "crescendo",
+      "category": "力度 Dynamics",
+      "id": "rise",
+      "start_tick": 0,
+      "end_tick": 30720,
+      "track": "all",
+      "parameters": {
+        "tension": "渐强"
+      },
+      "locked": false
+    },
+    {
+      "technique": "dramatic_accent",
+      "category": "影视配乐 Film Scoring",
+      "id": "boss",
+      "start_tick": 17280,
+      "end_tick": 17760,
+      "track": "bass",
+      "parameters": {
+        "pitch": 43,
+        "velocity": 117,
+        "duration": 360
+      },
+      "locked": false
+    },
+    {
+      "technique": "abrupt_cutoff",
+      "category": "影视配乐 Film Scoring",
+      "id": "cut",
+      "start_tick": 30480,
+      "end_tick": 30720,
+      "track": "all",
+      "parameters": {},
+      "locked": false
+    }
+  ]
+}

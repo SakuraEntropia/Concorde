@@ -1,0 +1,395 @@
+{
+  "raw_text": "前6秒主角被压制，第8秒主角突然觉醒，随后进入激烈战斗，鼓点要有冲击力。120 BPM。",
+  "scene": {
+    "type": "漫剧",
+    "source": "rule",
+    "characters": [
+      "主角",
+      "主角"
+    ],
+    "shots": [],
+    "emotions": [
+      "前6秒主角被压制",
+      "第8秒主角突然觉醒",
+      "随后进入激烈战斗"
+    ],
+    "purpose": [],
+    "ending": "",
+    "restrictions": []
+  },
+  "narrative_events": [
+    {
+      "text": "前6秒主角被压制",
+      "kind": "emotion",
+      "start": 0,
+      "end": 6.0,
+      "source": "explicit"
+    },
+    {
+      "text": "第8秒主角突然觉醒",
+      "kind": "emotion",
+      "start": 8.0,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "随后进入激烈战斗",
+      "kind": "emotion",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "鼓点要有冲击力",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    },
+    {
+      "text": "120 BPM",
+      "kind": "action",
+      "start": null,
+      "end": null,
+      "source": "explicit"
+    }
+  ],
+  "global_settings": {
+    "genre": "配乐"
+  },
+  "bpm": 120,
+  "bars": 16,
+  "time_markers": [
+    {
+      "target_seconds": 6.0,
+      "target_tick": 5760,
+      "bar": 4,
+      "bar_seconds": 6.0,
+      "deviation": 0.0,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    },
+    {
+      "target_seconds": 8.0,
+      "target_tick": 7680,
+      "bar": 5,
+      "bar_seconds": 8.0,
+      "deviation": 0.0,
+      "actual_tick": null,
+      "tolerance_ticks": 1,
+      "alignment_mode": "nearest_bar"
+    }
+  ],
+  "music_concepts": [
+    "general_pause",
+    "hit_point",
+    "build_up",
+    "dynamic_contrast",
+    "impact",
+    "ostinato"
+  ],
+  "accepted_suggestions": [
+    "pause",
+    "hit:0",
+    "build",
+    "impact",
+    "pulse"
+  ],
+  "rejected_suggestions": [
+    "contrast"
+  ],
+  "locked_parameters": {},
+  "timeline_events": [
+    {
+      "id": "pause",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "反转前让观众屏住呼吸",
+      "reason": "在强调点前留出半拍空白",
+      "alternatives": [
+        "general_pause",
+        "rhythmic_dropout"
+      ],
+      "confirmed": true,
+      "concept_id": "general_pause",
+      "execution_level": "DIRECT",
+      "parameters": {},
+      "start": 7.75,
+      "end": 8.0,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "start": 7.75,
+        "end": 8.0,
+        "track": "all"
+      }
+    },
+    {
+      "id": "hit:0",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让这一刻落在画面上",
+      "reason": "第8秒主角突然觉醒",
+      "alternatives": [
+        "hit_point"
+      ],
+      "confirmed": true,
+      "concept_id": "hit_point",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180
+      },
+      "start": 8.0,
+      "end": 8.5,
+      "track": "keys",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 67,
+        "velocity": 108,
+        "duration": 180,
+        "start": 8.0,
+        "end": 8.5,
+        "track": "keys"
+      }
+    },
+    {
+      "id": "build",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "把被压住的力量推起来",
+      "reason": "逐步积累能量",
+      "alternatives": [
+        "build_up",
+        "riser",
+        "orchestral_build"
+      ],
+      "confirmed": true,
+      "concept_id": "build_up",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "tension": "渐强"
+      },
+      "start": 0,
+      "end": 32.0,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "tension": "渐强",
+        "start": 0,
+        "end": 32.0,
+        "track": "all"
+      }
+    },
+    {
+      "id": "contrast",
+      "origin": "rule",
+      "source": "rule",
+      "label": "拉开觉醒前后的强弱",
+      "reason": "两次起伏可替代渐强",
+      "alternatives": [
+        "dynamic_contrast"
+      ],
+      "confirmed": false,
+      "concept_id": "dynamic_contrast",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "tension": "两次起伏"
+      },
+      "start": 0,
+      "end": 32.0,
+      "track": "all",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "tension": "两次起伏",
+        "start": 0,
+        "end": 32.0,
+        "track": "all"
+      }
+    },
+    {
+      "id": "impact",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让鼓点砸下来",
+      "reason": "低鼓模拟冲击瞬态",
+      "alternatives": [
+        "impact",
+        "dramatic_accent",
+        "braam"
+      ],
+      "confirmed": true,
+      "concept_id": "impact",
+      "execution_level": "APPROXIMATE",
+      "parameters": {
+        "pitch": 36,
+        "velocity": 121,
+        "duration": 240
+      },
+      "start": 8.0,
+      "end": 8.5,
+      "track": "drums",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 36,
+        "velocity": 121,
+        "duration": 240,
+        "start": 8.0,
+        "end": 8.5,
+        "track": "drums"
+      }
+    },
+    {
+      "id": "pulse",
+      "origin": "rule",
+      "source": "confirmed",
+      "label": "让战斗持续向前冲",
+      "reason": "用反复节奏推动动作",
+      "alternatives": [
+        "ostinato"
+      ],
+      "confirmed": true,
+      "concept_id": "ostinato",
+      "execution_level": "CONSTRAINED",
+      "parameters": {
+        "pitch": 55,
+        "velocity": 80,
+        "duration": 180,
+        "interval": 5,
+        "complexity": 2
+      },
+      "start": 8.0,
+      "end": 12.0,
+      "track": "pluck",
+      "modified": [],
+      "locked": false,
+      "defaults": {
+        "pitch": 55,
+        "velocity": 80,
+        "duration": 180,
+        "interval": 5,
+        "complexity": 2,
+        "start": 8.0,
+        "end": 12.0,
+        "track": "pluck"
+      }
+    }
+  ],
+  "track_constraints": {
+    "cues": [],
+    "forbidden": [],
+    "locked_notes": [
+      {
+        "id": "tide-upper-01",
+        "field": "pitch",
+        "value": 69
+      },
+      {
+        "id": "tide-upper-02",
+        "field": "pitch",
+        "value": 74
+      },
+      {
+        "id": "tide-upper-03",
+        "field": "pitch",
+        "value": 76
+      },
+      {
+        "id": "tide-upper-04",
+        "field": "pitch",
+        "value": 77
+      },
+      {
+        "id": "tide-upper-05",
+        "field": "pitch",
+        "value": 76
+      },
+      {
+        "id": "tide-upper-06",
+        "field": "pitch",
+        "value": 74
+      },
+      {
+        "id": "tide-upper-07",
+        "field": "pitch",
+        "value": 69
+      }
+    ],
+    "protected_bars": 0,
+    "inferred_entries": []
+  },
+  "hard_constraints": [],
+  "soft_preferences": [
+    "前6秒主角被压制",
+    "第8秒主角突然觉醒",
+    "随后进入激烈战斗"
+  ],
+  "base_intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 120,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": null,
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  },
+  "execution_capabilities": {
+    "general_pause": "DIRECT",
+    "hit_point": "CONSTRAINED",
+    "build_up": "APPROXIMATE",
+    "dynamic_contrast": "APPROXIMATE",
+    "impact": "APPROXIMATE",
+    "ostinato": "CONSTRAINED"
+  },
+  "warnings": [
+    "未指定长度，采用 16 小节",
+    "保留工程中的 7 项音符锁"
+  ],
+  "meter": "4/4",
+  "ppq": 480,
+  "schema": "concorde.music-ir/1",
+  "intent": {
+    "schema": "concorde.intent/1",
+    "genre": "配乐",
+    "bars": 16,
+    "bpm": 120,
+    "density": null,
+    "light": null,
+    "space": null,
+    "timing": null,
+    "tension": "渐强",
+    "legato": null,
+    "pedal": null,
+    "syncopation": null,
+    "ornament": null,
+    "techniques": [],
+    "sections": [],
+    "cues": [],
+    "forbidden": [],
+    "preserveFirstBars": 0,
+    "keepLead": false,
+    "singleLine": false,
+    "requireLastBar": false
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "B-comic": {
+    "source": "Tide-Line.concorde",
+    "bpm": 120,
+    "seconds": 32.0,
+    "hits": [
+      7680
+    ],
+    "changes": {
+      "upper": {
+        "notes": 74,
+        "pitches": 3,
+        "velocities": 3
+      },
+      "lower": {
+        "notes": 23,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "keys": {
+        "notes": 50,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "bass": {
+        "notes": 21,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "pluck": {
+        "notes": 27,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "drums": {
+        "notes": 88,
+        "pitches": 0,
+        "velocities": 0
+      }
+    },
+    "rules": {
+      "engine": "concorde.rules/1",
+      "model": null,
+      "sha256": null,
+      "runtime": null,
+      "scope": "song",
+      "started_utc": "2026-12-19T14:33:32+00:00",
+      "elapsed_seconds": 0.2596,
+      "seed": null,
+      "jobs": 0
+    },
+    "model": {
+      "engine": "concorde.midi.lora/7b",
+      "model": "Concorde MIDI v3 · 7B",
+      "sha256": "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e",
+      "runtime": "cpu-int8",
+      "scope": "upper-at-cues",
+      "started_utc": "2026-12-19T14:39:04+00:00",
+      "elapsed_seconds": 133.8504,
+      "seed": null,
+      "jobs": 1
+    }
+  },
+  "D-game": {
+    "source": "Tide-Line.concorde",
+    "bpm": 108,
+    "seconds": 35.55555555555556,
+    "hits": [
+      8640,
+      17280
+    ],
+    "changes": {
+      "upper": {
+        "notes": 73,
+        "pitches": 9,
+        "velocities": 10
+      },
+      "lower": {
+        "notes": 23,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "keys": {
+        "notes": 51,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "bass": {
+        "notes": 23,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "pluck": {
+        "notes": 27,
+        "pitches": 0,
+        "velocities": 0
+      },
+      "drums": {
+        "notes": 88,
+        "pitches": 0,
+        "velocities": 0
+      }
+    },
+    "rules": {
+      "engine": "concorde.rules/1",
+      "model": null,
+      "sha256": null,
+      "runtime": null,
+      "scope": "song",
+      "started_utc": "2026-12-19T14:33:35+00:00",
+      "elapsed_seconds": 0.2501,
+      "seed": null,
+      "jobs": 0
+    },
+    "model": {
+      "engine": "concorde.midi.lora/7b",
+      "model": "Concorde MIDI v3 · 7B",
+      "sha256": "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e",
+      "runtime": "cpu-int8",
+      "scope": "upper-at-cues",
+      "started_utc": "2026-12-19T14:41:21+00:00",
+      "elapsed_seconds": 37.5712,
+      "seed": null,
+      "jobs": 2
+    }
+  }
+}
