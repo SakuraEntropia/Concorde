@@ -1,15 +1,14 @@
 """Editable whole-song requirements. Only the compiled projection leaves the editor."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
 import re
 
 import intent
 import music_keywords as kw
-import orchestration
-import song_form
-from session import RequestIssue, ROLES
+from score_checks import cue_key
+from session import RequestIssue
 
 SCHEMA = "concorde.intent/2"
 DEFAULT = intent.Intent().packet()
@@ -27,7 +26,7 @@ class Value:
 
     @property
     def parameters(self):
-        return {k: v for k, v in self.controls.packet().items() if v != DEFAULT[k]}
+        return {k: v for k, v in self.controls.packet().items() if v != DEFAULT.get(k)}
 
     def packet(self):
         return dict(concept=self.concept, text=self.text, scope=self.scope,
@@ -108,6 +107,8 @@ def _item(source, evidence, value):
 class Generation:
     intent: intent.Intent
     request: str
+    origins: tuple = field(default=(), compare=False)
+    references: tuple = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -205,8 +206,9 @@ class Document:
                     and not item.decision.locked)
 
         values = {}
-        lists = {k: set() for k in ("cues", "techniques", "forbidden")}
+        lists = {k: set() for k in ("cues", "techniques", "forbidden", "tensionWindows")}
         descriptions = []
+        origins, references, labels = {}, [], {}
         concepts, negatives = set(), set()
         modes = {"harmony.major", "harmony.minor"}
         strong = set()
@@ -219,44 +221,51 @@ class Document:
             if not inferred(item):
                 strong.update(params)
             word = kw.BY_ID.get(value.concept)
+            source = "manual" if item.decision.edit else item.source
             negative = not params and re.match(kw.NEGATION, value.text)
+            if "tensionWindows" in params:
+                # Conflict checks need both scopes and the final song length.
+                word = None
             if (value.concept in (concepts if negative else negatives)
                     or not negative and word and concepts.intersection(word.conflicts)
                     or not negative and value.concept in modes and (concepts & modes) - {value.concept}):
-                raise RequestIssue(f"「{value.text}」与其他要求冲突，请修改或拒绝其中一项。")
+                conflicts = set(word.conflicts if word else ()) | {value.concept}
+                if value.concept in modes:
+                    conflicts.update(modes)
+                other = next((v for k, v in labels.items() if k in conflicts), "其他要求")
+                raise RequestIssue(f"「{value.text}」与「{other}」冲突，请修改或拒绝其中一项。")
+            labels[value.concept] = value.text
             (negatives if negative else concepts).add(value.concept)
             for key in params:
                 current = getattr(value.controls, key)
+                if key == "cues":
+                    origins.update((cue_key(cue), source) for cue in current)
+                elif key == "forbidden":
+                    origins.update(("forbidden:" + role, source) for role in current)
+                elif key == "techniques":
+                    origins.update(("techniques:" + name, source) for name in current)
+                elif key == "tensionWindows":
+                    origins.update(("curve:" + scope, source) for scope, _ in current)
+                else:
+                    origins[key] = source
                 if key in lists:
                     lists[key].update(current)
                 elif key in values and values[key] != current:
-                    raise RequestIssue(f"{key} 要求冲突，请修改或拒绝其中一项。")
+                    raise RequestIssue(f"{key}「{values[key]}」与「{current}」冲突，请修改或拒绝其中一项。")
                 else:
                     values[key] = current
-            if value.support == kw.REFERENCE:
-                descriptions.append(value.text)
+            if value.support != kw.DIRECT:
+                key = "reference:" + item.ref
+                origins[key] = source
+                references.append((key, value.text, 1, None))
+                if value.support == kw.REFERENCE:
+                    descriptions.append(value.text)
         values.update({k: tuple(sorted(v)) for k, v in lists.items()})
         controls = intent.Intent(**values)
         controls = replace(controls, cues=intent.canonical_cues(controls.cues))
-        _check_windows(controls)
+        controls.contract().preflight()
         request = "，".join(dict.fromkeys(descriptions)) or "按结构化音乐意图创作。"
-        return Generation(controls, request)
-
-
-def _check_windows(controls):
-    """Check only known windows before calling a generator. Never pick a form."""
-    if controls.sections:
-        form = song_form.generate(controls.tokens(), controls.genre, (), intent=controls)
-    else:
-        # The maximum legal length tests impossibility without assigning a song length.
-        form = {"lengthQN": 4 * (controls.bars or kw.RANGES["bars"][1])}
-        controls = replace(controls, cues=tuple(c for c in controls.cues
-                                               if c[1] not in ("onlyIn", "enterIn")))
-    rules = orchestration.directives("", form, intent=controls)
-    silent = {r for r in ROLES if len(rules.get(r, {})) == form["lengthQN"]
-              and not any(rules[r].values())}
-    if silent == set(ROLES) or any(r in silent for r, _ in controls.contract().requiredEntries):
-        raise RequestIssue("静音范围与演奏要求冲突，请修改或拒绝其中一项。")
+        return Generation(controls, request, tuple(origins.items()), tuple(references))
 
 
 def _controls(parsed, hits=(), actions=(), evidence=""):
@@ -272,7 +281,7 @@ def _controls(parsed, hits=(), actions=(), evidence=""):
                     controls=intent.Intent(forbidden=parsed.forbidden))
         parsed = replace(parsed, forbidden=())
     for field, value in parsed.packet().items():
-        if value == DEFAULT[field]:
+        if value == DEFAULT.get(field):
             continue
         if field == "bars" and parsed.sections:
             continue  # a section table owns its total
@@ -284,6 +293,11 @@ def _controls(parsed, hits=(), actions=(), evidence=""):
                 scope = f"{op}:{at}" if at != "" else op if op == "onlyLast" else "whole"
                 yield Value(concept, evidence or f"{role} {op} {at}".strip(), scope, kw.DIRECT,
                             intent.Intent(**{field: (row,)}))
+            continue
+        if field == "tensionWindows":
+            for scope, curve in parsed.tensionWindows:
+                yield Value(kw.lookup(curve)[0].id, scope + curve, scope, kw.DIRECT,
+                            intent.Intent(tensionWindows=((scope, curve),)))
             continue
         if field == "techniques":
             for token in value:
@@ -356,6 +370,8 @@ def _joined(left, right):
     """A comma may separate a subject from its window or a prefix from its extension."""
     left = intent.normalize(left, structured=True)
     right = intent.normalize(right, structured=True)
+    if re.fullmatch(intent.CURVE_SCOPE, left) and right.startswith(kw.CURVES):
+        return True
     if re.fullmatch(r"(?:从第?|在第?|前|第)\d+小节(?:开始|起)?", left):
         return True
     if re.match(r"(?:从|在)?第?\d+小节(?:首次)?(?:进入|加入|退出)", right):
@@ -401,6 +417,10 @@ def _values(text):
                 prefix = kw.spelling(clause)[:h.start]
                 neg = re.search(kw.NEGATION + r"\s*$", prefix)
                 cut = neg.start() if neg else h.start
+                if field == "tension":
+                    span = re.search(intent.CURVE_SCOPE + r"(?:逐步|逐渐)?$", prefix)
+                    if span:
+                        cut = span.start()
                 if field == "bpm" and h.text == "bpm" and re.search(r"\d\s*$", prefix):
                     continue
                 yield from _clause(clause[start:cut])

@@ -121,7 +121,8 @@ def decode(result):
             )
         )
         t += length * 4
-    require(t == d["lengthQN"], "sections total must equal bars")
+    if t != d["lengthQN"]:
+        raise ec.TrackIssue(f"段落共{t // 4}小节，乐谱为{len(bars)}小节，请调整段落长度。")
     if structured:
         tracks = result["tracks"]
         require(
@@ -247,18 +248,14 @@ def apply(doc, d, control, role, span, request, genre, contract=None):
         for r in ROLES:
             for n in doc[r]:
                 if n[0] in locks:
-                    require(n[1] + n[2] <= d["lengthQN"], "locked event beyond score")
+                    at = int(n[1] // 4) + 1
+                    if n[1] + n[2] > d["lengthQN"]:
+                        raise ec.TrackIssue(f"{ec.TRACK_NAMES[r]}第{at}小节锁定音超出曲长，请增加小节数。")
                     match = next((x for x in d[r] if x[1:4] == n[1:4]), None)
                     if match is None:
-                        require(
-                            not any(
-                                x[1] < n[1] + n[2]
-                                and n[1] < x[1] + x[2]
-                                and (r not in ("keys", "drums") or x[3] == n[3])
-                                for x in d[r]
-                            ),
-                            "locked note conflict, leave space at its exact time",
-                        )
+                        if any(x[1] < n[1] + n[2] and n[1] < x[1] + x[2]
+                               and (r not in ("keys", "drums") or x[3] == n[3]) for x in d[r]):
+                            raise ec.TrackIssue(f"{ec.TRACK_NAMES[r]}第{at}小节锁定音冲突，请在原位置留空。")
                         d[r].append(n.copy())
                     else:
                         match[:] = n
@@ -292,6 +289,7 @@ def generate(
     instruments=None,
     intent=None,
     legacy=False,
+    contract=None,
 ):
     if not request.strip() or len(request) > 1000:
         raise RequestIssue("请输入 1 到 1000 字的音乐要求。")
@@ -302,7 +300,9 @@ def generate(
             intent = musical.parse(request, genre, partial=bool(control))
             if not control:
                 request = musical.cloud_request(request)
-        contract = intent.contract()
+        contract = contract or intent.contract()
+        if not control:
+            contract.preflight(doc)
         if intent.bpm is not None:
             bpm = intent.bpm
     else:
@@ -335,6 +335,8 @@ def generate(
             "小节或段名。enter 首次进入，exit 退出，muteFirst 前几小节静音，muteBar 指定小节静音，onlyFirst 和 "
             "onlyLast 限定开头或结尾独奏，onlyIn 只在该段演奏，enterIn 在该段进入。"
         )
+        if intent.tensionWindows:
+            info["intentGuide"] += "tensionWindows 每项为小节范围和张力曲线，分段参考。"
         if any(action == "required" for _, action, _ in intent.cues):
             info["intentGuide"] += "required 表示该轨全曲至少一次起音，不指定小节。"
     compose_prompt = SYSTEM.split("只返回 JSON")[0] + harness.BLOCK if local else SYSTEM
@@ -390,7 +392,13 @@ def generate(
                     if not info["instruments"]:
                         verified["patches"] = {}
                     if not local:
-                        contract = contract.merge(res.get("constraints"))
+                        merged = contract.merge(res.get("constraints"))
+                        if not control:
+                            try:
+                                merged.preflight(doc)
+                            except RequestIssue as exc:
+                                raise ec.TrackIssue(str(exc)) from exc
+                        contract = merged
                     plan = dict(verified, constraints=contract.packet())
                     loop.send(
                         dict(
@@ -470,7 +478,7 @@ def generate(
                 OverflowError,
             ) as e:
                 if isinstance(e, ec.TrackIssue):
-                    track_error = str(e)
+                    track_error = e
                 feedback = {
                     "format": str(e)[:120] or "invalid score",
                     "questions": questions,
@@ -498,5 +506,5 @@ def generate(
                 )
             )
     if track_error:
-        raise RequestIssue(f"{track_error}原工程已保留。")
+        raise track_error.user_issue()
     raise RequestIssue("复核未通过，原工程已保留。")

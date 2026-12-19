@@ -118,6 +118,7 @@ def details_for(parsed):
     )
     details = [f"{s} {n} 小节" for s, n in parsed.sections]
     details.extend(parsed.techniques)
+    details.extend(scope + curve for scope, curve in parsed.tensionWindows)
     details.extend(f"禁用{names[r]}" for r in parsed.forbidden)
     details.extend(names[r] + actions[a].format(v) for r, a, v in parsed.cues)
     if parsed.preserveFirstBars:
