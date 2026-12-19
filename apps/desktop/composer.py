@@ -28,9 +28,16 @@ def analyze(raw, previous=None, genre=kw.AUTO, project=None):
     doc = sem.analyze(raw, previous=previous)
     if previous:
         refs = {i.ref for i in doc.items}
+        # Appending a new clause refines the same draft. Replacing the prompt
+        # still drops unlocked suggestions that belonged to a different idea.
+        prefix = previous.raw.rstrip()
+        continued = previous.raw == raw
+        if prefix and raw.startswith(prefix) and not continued:
+            suffix = raw[len(prefix):].lstrip(" \t")
+            continued = bool(sem.SPLIT.fullmatch(prefix[-1]) or sem.SPLIT.match(suffix))
         keep = tuple(i for i in previous.items if i.ref not in refs and (
             i.decision.locked or i.decision.status == "rejected"
-            or i.source in suggestions.SOURCES and i.decision.status == "accepted" and previous.raw == raw))
+            or i.source in suggestions.SOURCES and i.decision.status == "accepted" and continued))
         doc = replace(doc, items=doc.items + keep)
     if genre not in (kw.AUTO, kw.FREE) and not any(
         "genre" in i.value.parameters and (i.source != "inferred" or i.decision.locked)

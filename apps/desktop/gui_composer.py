@@ -3,13 +3,17 @@
 from copy import deepcopy
 import gc
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 import tkinter as tk
 from tkinter import ttk
 from unittest.mock import patch
 
 from gui_cloud import children
+import harness_replay
 from main import Desk
+from test_acceptance import DETAILS, rain_score
 from test_cloud import Stub, DRAFT
 from test_semantic_intent import PROMPT, find
 
@@ -59,6 +63,99 @@ def smoke():
 
     def summary():
         return panel.summary.get("1.0", "end-1c")
+
+    def wait(until):
+        end = time.monotonic() + 30
+        while not until():
+            check()
+            assert time.monotonic() < end, (desk.status, desk.message)
+            time.sleep(0.02)
+        check()
+
+    def rain_session(folder):
+        desk.cloud, desk.offline = None, True
+        empty = deepcopy(desk.snapshot())
+        text(PROMPT)
+        click("分析意图")
+        required = [i for i in panel.doc.items if i.source == "explicit"]
+        assert [tree.item(i.ref, "text") for i in required] == [
+            "有点孤独", "雨夜", "钢琴开头", "后面慢慢加入弦乐", "最后变得震撼"]
+        assert all(tree.item(tree.parent(i.ref), "text") == "我的要求" for i in required)
+        select("instrument.piano")
+        click("锁定")
+        minor = select("harmony.minor")
+        assert tree.item(minor, "text").startswith("推断")
+        click("拒绝")
+        arp = select("texture.arpeggio")
+        click("试听示例")
+        for label in ("原版", "效果"):
+            click(label)
+            wait(lambda: panel.listener.playing)
+        click("关闭")
+        assert desk.snapshot() == empty and tree.item(arp, "values")[0] == "待选"
+        click("采纳")
+        click("本地换一组")
+        desk.entry.insert("end", DETAILS)
+        click("重新分析 · 本地")
+        assert tree.item(minor, "values")[0] == "拒绝" and panel.locked
+        assert tree.item(arp, "values")[0] == "采纳" and "仅供模型参考" in summary()
+        click("按确认意图生成")
+        wait(lambda: not desk.busy)
+        assert desk.doc["lengthQN"] == 32 and not desk.doc["drums"], desk.message
+        assert desk.doc["upper"][0][1] < 4 and 16 <= desk.doc["keys"][0][1] < 20
+        desk.c.event_generate("<ButtonPress-1>", x=desk.split - 178, y=desk.height - 12)
+        check()
+        report = next(w for w in children(root) if isinstance(w, tk.Text)
+                      and w.winfo_toplevel() != root and w.winfo_ismapped())
+        lines = report.get("1.0", "end-1c").splitlines()
+        for word in ("孤独", "雨夜", "慢慢加入弦乐", "震撼", "分解和弦"):
+            assert any(word in line and "仅供参考" in line for line in lines), lines
+        assert any("已满足" in line and "弦乐" in line and "第5小节" in line for line in lines)
+        assert not any("小调" in line for line in lines)
+        click("关闭")
+        desk.select_track(0)
+        desk.sel = desk.doc["upper"][0][0]
+        desk.toggle_lock()
+        original = deepcopy(desk.doc)
+        assert original["locks"] and original["bass"]
+        with patch("file_menu.filedialog.asksaveasfilename", return_value=str(folder / "A.concorde")):
+            assert desk.save_file()
+
+        response = rain_score()
+        del response["tracks"]["upper"]  # Host restores the protected melody.
+        desk.cloud, desk.offline = Stub(response), False
+        click("查看锁定")
+        desk.entry.insert("end", "保留主旋律。")
+        click("重新分析 · 本地")
+        click("按确认意图生成")
+        wait(lambda: not desk.busy)
+        assert desk.preview and desk.doc == original, desk.message
+        desk.toggle_part("bass")
+        chosen = deepcopy(desk.preview)
+        assert chosen["bass"] == original["bass"] and chosen["keys"] != original["keys"]
+        assert chosen["upper"] == original["upper"] and chosen["locks"] == original["locks"]
+        for before in (False, True):
+            desk.compare(before)
+            wait(lambda: desk.render_job is None)
+            assert desk.running and desk.active() == (original if before else chosen)
+            desk.stop()
+        click("采纳改稿")
+        assert desk.doc == chosen and desk.last_run["kept"] == ["bass"], desk.status
+        desk.undo()
+        assert desk.doc == original
+        trace = folder / "rain.concorde-run"
+        with patch("file_menu.filedialog.asksaveasfilename", return_value=str(trace)):
+            desk.export_run()
+        assert harness_replay.replay_project(trace)["score"] == chosen
+        desk.undo(True)
+        expected = deepcopy(desk.snapshot())
+        copy = folder / "B.concorde"
+        with patch("file_menu.filedialog.asksaveasfilename", return_value=str(copy)):
+            assert desk.save_file(save_as=True)
+        desk.new_file()
+        desk.open_file(copy)
+        assert desk.snapshot() == expected and desk.doc == chosen and not panel.doc
+        print("Rain: audition, decisions, offline, mock A/B, lock, undo, replay and Save As OK")
 
     try:
         desk.load_motif()
@@ -153,11 +250,7 @@ def smoke():
         desk.cloud = Stub(draft)
         gc.collect()
         click("按确认意图生成")
-        end = time.monotonic()+15
-        while desk.busy:
-            check()
-            assert time.monotonic() < end
-            time.sleep(0.02)
+        wait(lambda: not desk.busy)
         assert desk.last_run, desk.message
         inputs = desk.last_run["input"]
         packet = json.loads(desk.cloud.calls[0]["messages"][1]["content"])
@@ -172,6 +265,10 @@ def smoke():
         assert not panel.locked and not panel.doc and not tree.get_children()
         assert not summary() and not panel.raw
         print("Composer: rain, lock, reject, search, reanalysis, direct guard, conflict, mock request, undo and reset OK")
+        with (TemporaryDirectory() as tmp,
+              patch("projects.recent_path", return_value=Path(tmp) / "recent.json"),
+              patch("audio.Output.start"), patch("audio.Output.stop")):
+            rain_session(Path(tmp))
     finally:
         with patch("file_menu.messagebox.askyesnocancel", return_value=False):
             desk.close()
