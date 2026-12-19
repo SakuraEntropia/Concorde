@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import audio
 import plugin_host
 
 
@@ -59,11 +60,33 @@ class RenderCache:
             plugin_host.render(path, score, bpm, mute, 0, rack)
             return PCM.load(path)
 
+    @staticmethod
+    def key(score, bpm, mute, rack):
+        payload = json.dumps([score, bpm, mute, rack], sort_keys=True).encode()
+        return hashlib.sha256(payload).digest()
+
+    def warm_set(self, scores, bpm, mute, rack, *, settings=None):
+        """Prefetch in listening order, allowing distinct A and candidate tempos/racks."""
+        budget = 96 * 1024 * 1024
+        selected = {}
+        for label, score in scores.items():
+            tempo, instruments = (settings or {}).get(label, (bpm, rack))
+            stereo = plugin_host.active(instruments or {}, mute) or score.get("mix")
+            rate = max(44100, audio.RATE) * 4 if stereo else audio.RATE * 2
+            budget -= round(score["lengthQN"] * 60 / tempo * rate)
+            if len(selected) == self.capacity or (selected and budget < 0):
+                break
+            selected[label] = (score, tempo, mute, instruments)
+        wanted = {self.key(*args) for args in selected.values()}
+        for key in list(self.jobs):
+            if key not in wanted:
+                self.jobs.pop(key).cancel()
+        return {label: self.request(*args) for label, args in selected.items()}
+
     def request(self, score, bpm, mute, rack):
         # Freeze cache misses so a later edit cannot change the mix under this key.
         mute = tuple(mute)
-        payload = json.dumps([score, bpm, mute, rack], sort_keys=True).encode()
-        key = hashlib.sha256(payload).digest()
+        key = self.key(score, bpm, mute, rack)
         job = self.jobs.pop(key, None)
         if job is None or job.cancelled() or (job.done() and job.exception()):
             job = self.pool.submit(self._render, deepcopy(score), bpm, mute, deepcopy(rack))

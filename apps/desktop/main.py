@@ -18,7 +18,8 @@ import onboarding
 import automation
 import audio
 import preview_panel
-from preview_engine import PreviewEngine
+import candidate_panel
+from candidate_session import CandidateSession
 from app_icon import set_icon
 from orchestration import regions
 from form_view import show_form
@@ -56,7 +57,7 @@ def pitch(p):
 from piano import Piano
 
 
-class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
+class Desk(CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
     def __init__(self, root):
         self.root = root
         root.title("Concorde 0.8.2   /   未命名")
@@ -260,6 +261,7 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
                 lambda e, f=fn: f(),
             )
         self.init_preview()
+        self.init_candidates()
         self.init_files(mod, MOD)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
@@ -303,6 +305,8 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
         return self.take_bpm(self.before)
 
     def take_bpm(self, original):
+        if self.manager and not original:
+            return self.manager.base.intent.bpm
         if self.preview and not original and self.pending_run:
             return self.pending_run["input"]["bpm"]
         return self.bpm
@@ -604,7 +608,8 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
             self.submit.place_forget()
             self.scroll_input.place_forget()
         if self.preview:
-            preview_panel.draw_panel(self, COLORS)
+            panel = candidate_panel if self.manager else preview_panel
+            panel.draw_panel(self, COLORS)
         else:
             self.draw_composer_controls(W, S, P)
             self.keep.place_forget()
@@ -1476,6 +1481,8 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
 
     def show_checks(self):
         title = "B 版逐轨组合" if self.preview else "最近一次生成"
+        if self.manager:
+            title = "自由组合" if self.selected == "M" else "候选 " + self.selected
         window, box = cloud_panel.dialog(self.root, "Concorde  /  约束检查")
         ttk.Label(box, text=title, font=("", 14, "bold")).grid(sticky="w", pady=(0, 10))
         area = tk.Text(box, wrap="word", width=72, height=17, padx=12, pady=10,
@@ -1498,6 +1505,8 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
         cloud_panel.place(window, area)
 
     def toggle_part(self, role):
+        if self.manager:
+            return
         if not self.preview or self.preview["lengthQN"] != self.doc["lengthQN"]:
             return
         playing = self.running
@@ -1692,6 +1701,8 @@ class Desk(PreviewEngine, Piano, FileMenu, curve_editor.CurveLane, automation.Au
     def accept(self):
         if not self.preview:
             return
+        if self.manager:
+            return self.accept_candidate()
         candidate = self.preview
         bpm = self.take_bpm(False)
         changed = candidate != self.doc or bpm != self.bpm
