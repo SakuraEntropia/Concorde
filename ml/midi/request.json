@@ -1,0 +1,9 @@
+{
+  "task": "score",
+  "bpm": 88,
+  "ticks": 192,
+  "from": 96,
+  "write": [3],
+  "notes": [[3,0,69,18,74],[3,18,72,6,68],[3,24,76,24,81],[3,48,77,24,75],[3,72,72,24,65]],
+  "style": "cinematic|main_melody|flute|aminor|0:Am,48:F,96:Dm,144:Am"
+}

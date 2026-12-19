@@ -1,0 +1,100 @@
+{
+  "budget": 1,
+  "cap": 384,
+  "seed": 321,
+  "repairs": 0,
+  "parent": {
+    "sha256": "6ca99557bb9193093c186ba91f7c1d8281b7828d09396e22b35180c156a35195",
+    "validation": {
+      "commu": {
+        "nll": 0.408785,
+        "tokens": 5058,
+        "examples": 45
+      },
+      "commu_more": {
+        "nll": 0.470536,
+        "tokens": 11535,
+        "examples": 70
+      },
+      "game": {
+        "nll": 0.298379,
+        "tokens": 25239,
+        "examples": 188
+      },
+      "maestro": {
+        "nll": 0.75101,
+        "tokens": 13543,
+        "examples": 71
+      },
+      "tanner": {
+        "nll": 0.213966,
+        "tokens": 20001,
+        "examples": 108
+      }
+    },
+    "drafts": {
+      "commu": {
+        "n": 16,
+        "schema": 15,
+        "native": 15
+      },
+      "tanner": {
+        "n": 8,
+        "schema": 7,
+        "native": 3
+      },
+      "game": {
+        "n": 8,
+        "schema": 7,
+        "native": 6
+      }
+    }
+  },
+  "continued": {
+    "sha256": "d5f96a31b3b5645f12d4b7329fbdf22b40eab47b2532a75dc47117caa26f145a",
+    "validation": {
+      "commu": {
+        "nll": 0.394849,
+        "tokens": 5058,
+        "examples": 45
+      },
+      "commu_more": {
+        "nll": 0.403624,
+        "tokens": 11535,
+        "examples": 70
+      },
+      "game": {
+        "nll": 0.26723,
+        "tokens": 25239,
+        "examples": 188
+      },
+      "maestro": {
+        "nll": 0.697822,
+        "tokens": 13543,
+        "examples": 71
+      },
+      "tanner": {
+        "nll": 0.202926,
+        "tokens": 20001,
+        "examples": 108
+      }
+    },
+    "drafts": {
+      "commu": {
+        "n": 16,
+        "schema": 15,
+        "native": 15
+      },
+      "tanner": {
+        "n": 8,
+        "schema": 6,
+        "native": 3
+      },
+      "game": {
+        "n": 8,
+        "schema": 8,
+        "native": 5
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "task": "score",
+  "bpm": 108,
+  "ticks": 144,
+  "from": 0,
+  "write": [3],
+  "notes": [],
+  "style": "cinematic|main_melody|string_violin|aminor|meter=3/4|0:Am,36:Dm,72:E7,108:Am"
+}

@@ -1,0 +1,46 @@
+{
+  "step": 2200,
+  "sha256": "d5f96a31b3b5645f12d4b7329fbdf22b40eab47b2532a75dc47117caa26f145a",
+  "validation": {
+    "Groove": {
+      "nll": 0.583044,
+      "tokens": 3568,
+      "examples": 8
+    },
+    "POP909": {
+      "nll": 0.629252,
+      "tokens": 2803,
+      "examples": 8
+    },
+    "commu": {
+      "nll": 0.351614,
+      "tokens": 5104,
+      "examples": 48
+    },
+    "commu_more": {
+      "nll": 0.429159,
+      "tokens": 4564,
+      "examples": 24
+    },
+    "game": {
+      "nll": 0.278527,
+      "tokens": 1278,
+      "examples": 12
+    },
+    "maestro": {
+      "nll": 0.752434,
+      "tokens": 2236,
+      "examples": 12
+    },
+    "original": {
+      "nll": 0.046849,
+      "tokens": 278,
+      "examples": 12
+    },
+    "tanner": {
+      "nll": 0.206615,
+      "tokens": 2410,
+      "examples": 16
+    }
+  }
+}

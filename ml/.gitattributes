@@ -1,0 +1,6 @@
+models/**/*.safetensors binary
+models/**/*.mid binary
+models/**/*.mp3 binary
+midi/*.py text eol=lf
+midi/performance_data/*.py text eol=lf
+models/**/*.json text eol=lf

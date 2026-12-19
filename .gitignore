@@ -13,4 +13,5 @@ ml/runs/
 datasets/raw/
 datasets/processed/
 *.safetensors
+!ml/models/concorde-midi-v2/adapter_model.safetensors
 *.ckpt
