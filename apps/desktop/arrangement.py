@@ -125,7 +125,7 @@ def progression(genre, section, i, bar, style):
     return PROGRESSIONS[style].split()[bar % 16]
 
 
-def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
+def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, repair_bank=None):
     intent = None
     if not legacy:
         intent = text if isinstance(text, musical.Intent) else musical.parse(
@@ -439,6 +439,8 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
     for notes in (out[r] for r in ROLES):
         notes.sort(key=lambda n: (n[1], n[3]))
     part_writing.pulse(out, phrases, text, style, imitate)
+    if repair_bank is not None:
+        repair_bank.update({r: out[r] for r in tracks})
     orchestration.govern(out, performance, tracks, span)
     if "持续低音" in text and "bass" in tracks:
         dynamics.pedal_bass(out)
@@ -446,13 +448,37 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
     return out
 
 
-def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False):
+def _repair_entries(out, bank, intent, problems, protected, locked):
+    """One bounded pass over unused material. Never change an existing event."""
+    demands = orchestration.directives("", out, intent=intent)
+    used = {n[0] for r in ROLES for n in out[r]} | locked
+    for issue in problems:
+        role = issue.target
+        if issue.kind != "require" or role not in bank or role == "upper" and intent.keepLead:
+            continue
+        mask = [max(protected, 4 * (issue.first - 1)) <= t < issue.last * 4
+                and demands.get(role, {}).get(t, True) for t in range(out["lengthQN"])]
+        for note in orchestration.materialize(bank[role], mask):
+            if note[0] in used or any(old[1] < note[1] + note[2] and note[1] < old[1] + old[2]
+                                      for old in out[role]):
+                continue
+            out[role].append(note)
+            out[role].sort(key=lambda n: (n[1], n[3]))
+            used.add(note[0])
+            break
+
+
+def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False, contract=None):
     tracks = scope(control, focus)
     if not legacy and not isinstance(text, musical.Intent):
         text = musical.parse(text, genre if not control else AUTO, partial=bool(control))
-    generated = material(doc, text, tracks, span if control else None, genre, legacy=legacy)
+    bank = {}
+    if not legacy and not control:
+        contract = contract or text.contract()
+        contract.preflight(doc)
+    generated = material(doc, text, tracks, span if control else None, genre, legacy=legacy,
+                         repair_bank=bank if contract else None)
     a, b = span if control else (0, generated["lengthQN"])
-    contract = text.contract() if not legacy and not control else None
     protected = 4 * contract.preserveFirstBars if contract else 0
     out = deepcopy(doc)
     locked = {lock["id"] for lock in doc["locks"]}
@@ -499,12 +525,13 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False
         if protected > doc["lengthQN"]:
             raise RequestIssue("保护范围超出原曲。")
         out["harmony"][:protected // 4] = doc["harmony"][:protected // 4]
+        problems = [x for x in contract.checks(doc, out) if x.problem]
+        if problems:
+            _repair_entries(out, bank, text, problems, protected, locked)
         try:
             contract.verify(doc, out)
         except TrackIssue as exc:
-            raise RequestIssue(str(exc)) from exc
-        except ValueError as exc:
-            raise RequestIssue("无法同时满足编配要求和保护范围。") from exc
+            raise exc.user_issue() from exc
     changed = [r for r in tracks if doc[r] != out[r]]
     if not changed:
         raise RequestIssue("选区已符合该编配，试试另一种风格或扩大选区。")

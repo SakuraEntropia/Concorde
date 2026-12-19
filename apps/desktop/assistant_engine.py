@@ -118,6 +118,7 @@ def compose(
     genre=AUTO,
     intent=None,
     legacy=False,
+    contract=None,
 ):
     """One user action in normal mode. Never expose a diagnostic as a message."""
     limit = 512 if control == 0 else 128
@@ -153,12 +154,18 @@ def compose(
             or any(k in request for k in ("编配", "编曲", "生成"))
             or (not exact and (control < 100 or "重写" in request))
         ):
+            if control == 0 and not legacy:
+                intent = intent or musical.parse(request, genre)
+                contract = contract or intent.contract()
             draft = Edit(
                 *arrange(
-                    doc, intent or request, role, span, modern, control, genre, legacy=legacy
+                    doc, intent or request, role, span, modern, control, genre,
+                    legacy=legacy, contract=contract,
                 )
             )
-            if provider and control == 0:
+            if contract:
+                draft.contract = contract
+            if provider and control == 0 and not (contract and contract.keepLead):
                 # A model may refine only the developed melody. The entire
                 # validated arrangement remains available if it cannot do so.
                 try:
@@ -178,7 +185,8 @@ def compose(
                         phrase_checks(draft.score),
                         phrase_checks(developed.score),
                     )
-                    if not any(
+                    protected = contract and any(c.problem for c in contract.checks(doc, developed.score))
+                    if not protected and not any(
                         a[k] is True and b[k] is False
                         for a, b in zip(before, after)
                         for k in ("cadenceMet", "headRetained")

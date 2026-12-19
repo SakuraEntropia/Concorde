@@ -37,6 +37,7 @@ def levels(doc, text, form, *, intent=None):
     else:
         _legacy_knobs(text, knobs)
     count = form["lengthQN"] // 4
+    windows = intent.curves(count) if intent and intent.tensionWindows else ()
     energy = []
     for s in form["sections"]:
         a, b = s["startQN"] // 4, s["endQN"] // 4
@@ -57,10 +58,14 @@ def levels(doc, text, form, *, intent=None):
                     else 1 - abs(pos - 0.65) * 2
                 )
                 value = s["energy"] + round((ramp - 0.5) * 18)
+            if not knobs["curve"]:
+                for first, last, curve in windows:
+                    if first <= bar + 1 <= last:
+                        value = sample(PRESETS[curve], (bar + 1 - first) / max(1, last - first))
             energy.append(clamp(value))
-        if line:
+        if line or windows:
             s["energy"] = round(sum(energy[a:b]) / (b - a))
-    return knobs, energy, bool(line)
+    return knobs, energy, bool(line or windows)
 
 
 def _legacy_knobs(text, knobs):

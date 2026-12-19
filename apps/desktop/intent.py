@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 import edit_contract as ec
+import score_checks
 from session import RequestIssue, ROLES
 from song_form import AUTO, FREE, GENRES, genre_for, named_sections
 from music_keywords import (
@@ -38,6 +39,7 @@ class Intent:
     keepLead: bool = False
     singleLine: bool = False
     requireLastBar: bool = False
+    tensionWindows: tuple = ()  # (normalized bar expression, curve), omitted when empty
 
     def __post_init__(self):
         if self.genre not in GENRES[1:] or self.tension not in (None, *CURVES):
@@ -67,6 +69,7 @@ class Intent:
             or sum(n for _, n in self.sections) != self.bars
         ):
             raise RequestIssue("段落表和总小节数不一致，或段落超出范围。")
+        self.curves(self.bars or 64)
         for role, action, value in self.cues:
             if role not in ROLES or not (
                 action in NUMERIC_CUES and type(value) is int and 1 <= value <= (self.bars or 64)
@@ -80,10 +83,17 @@ class Intent:
                     f"{ec.TRACK_NAMES[role]}已全曲禁用，无法同时满足「{when}」。请取消禁用或移除演奏要求。"
                 )
 
+    def curves(self, bars):
+        return score_checks.curves(self.tensionWindows, bars, self.tension)
+
     def packet(self):
         data = asdict(self)
         for key in ("techniques", "forbidden", "sections", "cues"):
             data[key] = [list(v) if isinstance(v, tuple) else v for v in data[key]]
+        if self.tensionWindows:
+            data["tensionWindows"] = [list(row) for row in self.tensionWindows]
+        else:
+            del data["tensionWindows"]
         return dict(schema=SCHEMA, **data)
 
     @classmethod
@@ -91,9 +101,10 @@ class Intent:
         if not isinstance(packet, dict):
             raise RequestIssue("音乐意图需要 JSON 对象。")
         data = dict(packet)
+        data.setdefault("tensionWindows", [])
         if data.pop("schema", None) != SCHEMA or set(data) != {f.name for f in fields(cls)}:
             raise RequestIssue("无法识别音乐意图版本或字段。")
-        for key in ("techniques", "forbidden", "sections", "cues"):
+        for key in ("techniques", "forbidden", "sections", "cues", "tensionWindows"):
             if not isinstance(data[key], list):
                 raise RequestIssue("音乐意图列表格式错误。")
             if key in ("techniques", "forbidden"):
@@ -101,7 +112,7 @@ class Intent:
                     raise RequestIssue("技法和禁用轨道请使用名称。")
                 data[key] = tuple(sorted(set(data[key])))
             else:
-                size = 2 if key == "sections" else 3
+                size = 3 if key == "cues" else 2
                 if any(not isinstance(v, list) or len(v) != size for v in data[key]):
                     raise RequestIssue("段落或轨道指令格式错误。")
                 data[key] = tuple(tuple(v) for v in data[key])
@@ -136,9 +147,21 @@ class Intent:
             (n if op == "muteFirst" else n - 1 for r, op, n in self.cues
              if r == "drums" and op in ("muteFirst", "enter")), default=0
         )
+        preferences = []
+        labels = dict(genre="类型", density="密度", light="明暗", space="留白", timing="律动偏移",
+                      pedal="踏板", legato="连奏", syncopation="切分", ornament="装饰音", tension="张力")
+        for key, label in labels.items():
+            value = getattr(self, key)
+            if value not in (None, FREE):
+                if key in SWITCHES:
+                    value = "开" if value else "关"
+                preferences.append((key, f"{label} · {value}", 1, None))
+        preferences.extend(("techniques:" + name, name, 1, None) for name in self.techniques)
         return ec.Contract(
             self.bars, self.preserveFirstBars, self.forbidden, self.singleLine,
             self.keepLead, intro, self.requireLastBar,
+            sections=self.sections, cues=self.cues, preferences=tuple(preferences),
+            tensionWindows=self.tensionWindows, bpm=self.bpm,
             requiredEntries=tuple(
                 (r, value if action == "enter" else None)
                 for r, action, value in self.cues if action in ("enter", "required")
@@ -182,6 +205,10 @@ def normalize(text, *, structured=False):
     text = re.sub(r"[\s‘’“”\"'《》【】]+", "", text).strip("，。")
     text = re.sub(r"(\d+)bars?", r"\1小节", text)
     try:
+        text = re.sub(
+            rf"({ec.NUM})(?=[-~至到–—]第?{ec.NUM}小节)",
+            lambda m: str(_integer(m[1])), text,
+        )
         text = re.sub(
             rf"((?:一百)?{ec.NUM}|一百)(?=小节|个?半音|拍|bpm)",
             lambda m: str(_integer(m[1])), text,
@@ -256,7 +283,7 @@ def _tracks(text, actions=None):
     must = r"(?<!不)(?:必须|务必)(?:要)?"
     enter = (
         rf"(?:{must})?(?:首次|第一次)?"
-        r"(?:进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打)"
+        r"(?:进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打|入)"
     )
     leave = "退出|离开|停奏|停止|撤掉|退场"
 
@@ -304,7 +331,7 @@ def _tracks(text, actions=None):
         ))
         for action, value, rule in (
             ("forbid", "", rf"{MUTE}{who}|{who}(?:全程|全曲)?(?:禁用|禁止出现)"),
-            ("required", "", rf"{must}(?:出现|有|加入|使用|包含|进){who}|{who}{must}(?:出现|进入|加入|发声|演奏)"),
+            ("required", "", rf"(?:^|[，。+])入{who}(?=$|[，。+])|{must}(?:出现|有|加入|使用|包含|进){who}|{who}{must}(?:出现|进入|加入|发声|演奏)"),
             ("onlyFirst", 1, rf"(?:开头|前奏)(?:只留|只有|只要|只用){who}"),
             ("onlyLast", "", rf"(?:结尾|最后|尾声)(?:只留|只有|只要|只用){who}"),
             ("onlyIn", None, rf"{who}(?:只在|仅在)([^，。]{{1,20}}?)(?:出现|演奏|响起|[，。]|$)"),
@@ -380,6 +407,10 @@ def parse(request, genre=AUTO, *, partial=False):
     return _parse(request, genre, partial, None)
 
 
+CURVE_SCOPE = (rf"(?:前半段|后半段|(?:(?:前|最后|后|第){ec.NUM}|"
+               rf"第?{ec.NUM}[-~至到–—]第?{ec.NUM})小节)")
+
+
 def _parse(request, genre, partial, actions):
     """Extract independent overrides. Missing values inherit the current project."""
     if len(request) > 1000:
@@ -394,6 +425,13 @@ def _parse(request, genre, partial, actions):
         sections = tuple((name, n) for name, n, _, _ in rows)
         text = text.replace(line, "，")
     text = _aliases(text)
+    scoped = []
+
+    def collect(match):
+        scoped.append((match[1], match[2]))
+        return "，"
+
+    text = re.sub(rf"({CURVE_SCOPE})，?(?:逐步|逐渐)?(" + "|".join(CURVES) + ")", collect, text)
     kind = genre_for(text, genre)
     text, cues, banned = _tracks(text, actions)
     contract = ec.from_request(text)
@@ -413,7 +451,10 @@ def _parse(request, genre, partial, actions):
     if partial:
         # Never resize or retime an entire song from a local selection.
         bars, sections, contract = None, (), ec.Contract()
-    tension = next((k for k in CURVES if k in text), None)
+    curves = [k for k in CURVES if k in text]
+    if len(curves) > 1:
+        raise RequestIssue(f"全曲「{curves[0]}」与「{curves[1]}」冲突，请分开指定小节或取消一项。")
+    tension = curves[0] if curves else None
     techniques = {
         item.zh for hit in keywords.scan(text)
         if not hit.negated and (item := keywords.BY_ID[hit.id]).mapping[:1] == ("techniques",)
@@ -427,7 +468,7 @@ def _parse(request, genre, partial, actions):
         params["bpm"] = None
     return Intent(
         genre=kind, bars=bars, sections=sections,
-        tension=tension,
+        tension=tension, tensionWindows=tuple(scoped),
         techniques=tuple(sorted(techniques)), cues=cues,
         forbidden=tuple(sorted(banned)), preserveFirstBars=contract.preserveFirstBars,
         keepLead=contract.keepLead, singleLine=contract.singleLine,
