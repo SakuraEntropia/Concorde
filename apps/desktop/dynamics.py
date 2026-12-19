@@ -21,6 +21,10 @@ def sample(line, x):
     return round(line[i] + (line[min(i + 1, len(line) - 1)] - line[i]) * (pos - i))
 
 
+def invert_pitch(pitch, axis):
+    return 2 * axis - pitch
+
+
 def levels(doc, text, form, *, intent=None):
     knobs = {**DEFAULT, **doc.get("shape", {})}
     points = automation.enabled(doc, "tension")
@@ -148,10 +152,12 @@ def harmonize(chords, text, energy, span, knobs):
 
 # Signed durations in twelfths of a quarter. Negative spans are actual rests.
 # A cell fills two beats. Its answering half can be exchanged independently.
+LONG_SHORT = (18, 6)
+SHORT_LONG = (6, 18)
 CELLS = {
-    "配乐": ((24,), (18, 6), (12, -6, 6), (12, 6, 6), (6, 6, 6, 6)),
+    "配乐": ((24,), LONG_SHORT, (12, -6, 6), (12, 6, 6), (6, 6, 6, 6)),
     "抒情": ((18, -6), (24,), (12, 12), (18, 6), (6, 6, 12)),
-    "流行": ((12, -6, 6), (6, 18), (12, 6, 6), (6, 6, 12), (6, 6, 6, 6)),
+    "流行": ((12, -6, 6), SHORT_LONG, (12, 6, 6), (6, 6, 12), (6, 6, 6, 6)),
     "电子": (
         (6, -6, 6, -6),
         (6, 6, -6, 6),

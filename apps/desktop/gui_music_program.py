@@ -66,6 +66,19 @@ def smoke(_ask, _recent, _stop, start):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "export.program.json"
             saved = Path(folder) / "song.concorde"
+            desk.entry.insert("1.0", "8小节，倒影，渐强，模仿")
+            click("分析意图")
+            before = state()
+            click("音乐程序")
+            click("按确认意图编译")
+            wait(lambda: "已校验" in report())
+            display = named("program").get("1.0", "end")
+            assert all(s in display for s in ("执行记录", "倒影", "模仿", "力度曲线",
+                                               "61/6/74", "mp:a_invert:2", mp.TRACE))
+            assert before == state() and button("采纳整曲").instate(["!disabled"])
+            click("关闭")
+            click("取消草稿")
+            desk.entry.delete("1.0", "end")
             desk.entry.insert("1.0", PROMPT)
             click("分析意图")
             click("锁定")

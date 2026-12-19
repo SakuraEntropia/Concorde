@@ -11,6 +11,32 @@ from session import RequestIssue, ROLES
 
 FILTER = [("Music Program", "*.json")]
 
+LABELS = {
+    "create_motif": "创建动机", "place": "放置", "repeat": "重复", "transpose": "移调",
+    "invert": "倒影", "retrograde": "逆行", "augment": "时值扩张", "diminish": "时值缩减",
+    "imitate": "模仿", "fragment": "动机截取", "velocity_curve": "力度曲线",
+    "rhythm_variation": "节奏变奏",
+}
+
+
+def describe(result):
+    """Show actual emitted notes, not the keyword audition examples."""
+    events = {n[0]: n for role in ROLES for n in result.score[role]}
+    lines = ["执行记录 · 每四分音符 12 格 · 音高 / 时值 / 力度"]
+    for row in result.trace:
+        op = row["op"]
+        source = row["input"] or "音符"
+        lines.append(f"{row['step']}. {LABELS[op]} · {source} → {row['output']} · 检查通过")
+        ids = row["events"]
+        if not ids:
+            lines.append(f"   动机 {len(row['params']['notes'])} 音，尚未放置")
+            continue
+        notes = [events[key] for key in ids[:5]]
+        preview = "  ".join(f"{p}/{round(d * mp.GRID)}/{v}" for _, _, d, p, v, _ in notes)
+        lines.append(f"   {row['track']} 起点 {row['start']} 格，{len(ids)} 音 · " +
+                     preview + (" …" if len(ids) > len(notes) else ""))
+    return "\n".join(lines)
+
 
 def open_program(panel):
     desk = panel.desk
@@ -75,18 +101,20 @@ def open_program(panel):
                 notify(str(exc))
                 return
             program, result = packet, candidate
-            # Display compact steps first so IDs and the exact units are easy to find.
+            # Keep the exact parameters and event IDs available below the summary.
             lines = [f"{i}. {json.dumps(step, ensure_ascii=False)}"
                      for i, step in enumerate(program["operations"], 1)]
             info = {k: v for k, v in program.items() if k != "operations"}
             area.configure(state="normal")
-            area.insert("1.0", "\n".join(lines) + "\n\n" + json.dumps(info, ensure_ascii=False, indent=2))
+            area.insert("1.0", describe(result) + "\n\n程序步骤\n" + "\n".join(lines)
+                        + "\n\n" + json.dumps(info, ensure_ascii=False, indent=2)
+                        + "\n\n逐步检查与事件 ID\n" + json.dumps(result.trace, ensure_ascii=False, indent=2))
             area.configure(state="disabled")
             for button in (again, export, listen, accept):
                 button.state(["!disabled"])
             song = result.score
             notify(f"已校验 · {song['lengthQN'] // 4} 小节 · {result.bpm} BPM · "
-                   f"{sum(len(song[r]) for r in ROLES)} 音 · {len(result.checks)} 项约束通过。"
+                   f"{sum(len(song[r]) for r in ROLES)} 音 · {sum(c.strict for c in result.checks)} 项硬约束通过。"
                    "试听使用内置音色。")
 
         timer = w.after(25, done)

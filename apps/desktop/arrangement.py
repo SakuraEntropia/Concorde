@@ -202,7 +202,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, re
     fingerprint = blake2b(variation_key.encode(), digest_size=16).digest()
     inverse = "倒影" in text or "invert" in text
     if inverse and "动机" in text:
-        seed = [2 * seed[0] - p for p in seed]
+        seed = [dynamics.invert_pitch(p, seed[0]) for p in seed]
     imitate = inverse or any(w in text for w in ("模仿", "复调", "卡农", "canon"))
     quiet, dance = style == 1, style == 2
 
@@ -251,7 +251,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, re
                 idx = j % 3
             p = seed[idx % len(seed)]
             if role == "invert":
-                p = 2 * seed[0] - p
+                p = dynamics.invert_pitch(p, seed[0])
             elif role == "develop":
                 p += (-3, 0, 2, 5)[pos % 4]
             elif role in ("answer", "build"):
@@ -302,7 +302,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, re
                 prev = next(
                     (n[3] for n in reversed(out["upper"]) if n[1] <= beat - 1), p
                 )
-                answer = (2 * seed[0] - prev if inverse else prev) - 7
+                answer = (dynamics.invert_pitch(prev, seed[0]) if inverse else prev) - 7
                 if classical and role in ("answer", "develop"):
                     answer = chord_tone(prev - 7, tones)
                 elif not imitate:
@@ -430,7 +430,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, re
                 )
                 n[3] = max(
                     36,
-                    min(current - 2, (2 * seed[0] - prior if inverse else prior) - 7),
+                    min(current - 2, (dynamics.invert_pitch(prior, seed[0]) if inverse else prior) - 7),
                 )
             elif n[3] >= current or (not modern and n[3] == current - 1):
                 n[3] = max(

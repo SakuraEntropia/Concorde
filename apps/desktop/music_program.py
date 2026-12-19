@@ -4,13 +4,17 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
-import re
 import subprocess
 
 import edit_contract
 from intent import Intent
 import mixing
 import projects
+import program_keywords
+from music_operators import (
+    GRID, MAX_NOTES, OPERATIONS, Clip, create_motif, fields, identifier, integer,
+    place, reference, repeat, require, transpose,
+)
 import semantic_intent
 import session
 from session import ROLES, RequestIssue
@@ -18,101 +22,17 @@ from song_form import legacy
 
 SCHEMA = "concorde.program/1"
 RUNTIME = "concorde.program-runtime/1"
-GRID = 12  # integer ticks per quarter note
 LIMIT = 1_000_000
 MAX_STEPS = 128
-MAX_NOTES = 1024  # per track, including locks
-NAME = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}")
-
-
-def require(ok, message):
-    if not ok:
-        raise RequestIssue(message)
-
-
-def integer(value, low, high, label):
-    require(projects.integer(value, low, high), f"{label}须为 {low}–{high} 的整数。")
-    return value
-
-
-def fields(data, *names):
-    require(isinstance(data, dict) and set(data) == set(names),
-            "字段应为 " + "、".join(names) + "。")
-
-
-def identifier(value):
-    require(isinstance(value, str) and NAME.fullmatch(value), "标识须以字母开头，最长 32 字符。")
-    return value
-
-
-@dataclass(frozen=True)
-class Clip:
-    length: int
-    notes: tuple  # relative tick, duration in ticks, MIDI pitch, velocity
-    track: str | None = None  # None denotes an unplaced motif
-    start: int = 0
-
-
-def create_motif(op, clips):
-    fields(op, "op", "id", "length", "notes")
-    length = integer(op["length"], 1, 256 * GRID, "动机长度")
-    rows = op["notes"]
-    require(isinstance(rows, list) and 1 <= len(rows) <= 128, "动机须含 1–128 个音符。")
-    notes = []
-    end = 0
-    for i, row in enumerate(rows, 1):
-        label = f"第 {i} 音"
-        require(isinstance(row, list) and len(row) == 4, label + "需起点、时值、音高、力度。")
-        t, d, p, v = row
-        integer(t, end, length - 1, label + "起点（按时间排列，单声部不重叠）")
-        integer(d, 1, length - t, label + "时值")
-        integer(p, 36, 84, label + "音高")
-        integer(v, 1, 127, label + "力度")
-        notes.append(tuple(row))
-        end = t + d
-    return Clip(length, tuple(notes))
-
-
-def reference(clips, name, motif=False):
-    ref = clips.get(identifier(name))
-    kind = "动机" if motif else "已放置片段"
-    require(ref is not None and (ref.track is None) == motif, f"请引用前面定义的{kind}「{name}」。")
-    return ref
-
-
-def place(op, clips):
-    fields(op, "op", "id", "motif", "track", "at")
-    motif = reference(clips, op["motif"], motif=True)
-    require(op["track"] in ROLES, "未知轨道，请使用 " + "、".join(ROLES) + "。")
-    return replace(motif, track=op["track"], start=integer(op["at"], 0, 256 * GRID - 1, "起点"))
-
-
-def repeat(op, clips):
-    fields(op, "op", "id", "fragment", "count")
-    src = reference(clips, op["fragment"])
-    count = integer(op["count"], 1, 32, "新增重复次数")
-    require(len(src.notes) * count <= MAX_NOTES, "重复展开超过单轨音符上限。")
-    notes = tuple((i * src.length + t, d, p, v)
-                  for i in range(count) for t, d, p, v in src.notes)
-    return Clip(src.length * count, notes, src.track, src.start + src.length)
-
-
-def transpose(op, clips):
-    fields(op, "op", "id", "fragment", "at", "semitones")
-    src = reference(clips, op["fragment"])
-    require(src.track != "drums", "鼓组不能按半音移调。")
-    shift = integer(op["semitones"], -48, 48, "移调半音数")
-    start = integer(op["at"], 0, 256 * GRID - 1, "起点")
-    return replace(src, start=start, notes=tuple((t, d, p + shift, v) for t, d, p, v in src.notes))
-
-
-OPERATIONS = {fn.__name__: fn for fn in (create_motif, place, repeat, transpose)}
+TRACE = "concorde.program-trace/1"
 
 
 class Machine:
     """Apply one operation atomically. Forward references and cycles are impossible."""
 
-    def __init__(self, source, modern=True):
+    def __init__(self, source, modern=True, *, seed=0):
+        self.seed = integer(seed, 0, 2**32 - 1, "种子")
+        self.trace = []
         self.score = deepcopy(source)
         self.clips = {}
         self.ranges = session.theory(modern)["instruments"]
@@ -122,6 +42,13 @@ class Machine:
     def apply(self, op):
         step = len(self.clips) + 1
         label = f"第 {step} 步"
+        data = op if isinstance(op, dict) else {}
+        params = {k: v for k, v in data.items() if k not in ("id", "op", "fragment", "motif")}
+        checks = {}
+        record = dict(schema=TRACE, runtime=RUNTIME, program=SCHEMA, seed=self.seed,
+                      step=step, op=data.get("op"), input=data.get("fragment", data.get("motif")),
+                      output=data.get("id"), events=[], checks=checks)
+        stage = "dispatch"
         try:
             require(step <= MAX_STEPS, "操作超过上限。")
             require(isinstance(op, dict), "操作必须为对象。")
@@ -130,15 +57,33 @@ class Machine:
             label += f" · {kind} [{name}]"
             require(name not in self.clips, "操作 ID 重复。")
             require(kind in OPERATIONS, "未登记的操作。")
-            clip = OPERATIONS[kind](op, self.clips)
+            checks[stage] = "pass"
+            stage = "arguments"
+            clip = OPERATIONS[kind](op, self.clips, seed=self.seed)
+            checks[stage] = "pass"
+            stage = "bounds"
             require(clip.start + clip.length <= self.score["lengthQN"] * GRID,
                     "片段终点超出曲长。")
+            checks[stage] = "pass"
+            stage = "emit"
+            record.update(track=clip.track, start=clip.start, length=clip.length)
+            record["params"] = deepcopy(params)
             if clip.track:
-                self._emit(name, clip)
+                record["events"] = self._emit(name, clip)
+            checks[stage] = "pass" if clip.track else "skipped"
             self.clips[name] = clip
+            self.trace.append(record)
             return clip
         except RequestIssue as exc:
-            raise RequestIssue(f"{label} · {exc}") from exc
+            checks[stage] = "fail"
+            record["problem"] = str(exc)
+            try:
+                record["params"] = deepcopy(params)
+            except RecursionError:
+                record["params"] = None  # malformed nested JSON
+            error = RequestIssue(f"{label} · {exc}")
+            error.trace = (*self.trace, record)
+            raise error from exc
 
     def _emit(self, name, clip):
         track = clip.track
@@ -163,7 +108,9 @@ class Machine:
                 raise RequestIssue(f"{track} 第 {tick // (4 * GRID) + 1} 小节{reason}。")
             active.append((tick + round(d * GRID), p, key))
         self.score[track] = rows
-        self.ids.update(n[0] for n in added)
+        events = [n[0] for n in added]
+        self.ids.update(events)
+        return events
 
 
 def _fixed(doc):
@@ -175,13 +122,15 @@ def _fixed(doc):
 
 
 def _supported(intent):
-    supported = {"bars", "bpm", "singleLine", "requireLastBar", "forbidden", "cues"}
+    selected = program_keywords.choices(intent)
+    supported = {"techniques", "tension", "bars", "bpm", "singleLine",
+                 "requireLastBar", "forbidden", "cues"}
     defaults = Intent().packet()
     other = [k for k, v in intent.packet().items() if k not in supported and v != defaults.get(k)]
     if other:
         labels = dict(genre="类型", density="密度", light="明暗", space="留白", timing="律动偏移",
-                      tension="张力", tensionWindows="分段张力", legato="连奏", pedal="踏板",
-                      syncopation="切分", ornament="装饰音", techniques="、".join(intent.techniques),
+                      tensionWindows="分段张力", legato="连奏", pedal="踏板",
+                      syncopation="切分", ornament="装饰音",
                       sections="段落表", preserveFirstBars="保留开头", keepLead="保留主旋律")
         details = "、".join(f"{labels.get(k, k)}（{k}）" for k in other)
         raise RequestIssue(f"音乐程序暂不支持{details}，请修改要求或使用原生成入口。")
@@ -189,6 +138,7 @@ def _supported(intent):
     require("upper" not in intent.forbidden and all(
         cue in (("upper", "enter", 1), ("upper", "required", "")) for cue in intent.cues
     ), "音乐程序仅编写从第 1 小节进入的主旋律，暂不支持该轨道要求。")
+    return selected
 
 
 def compile_program(draft, doc, *, bpm=108, modern=True, seed=0):
@@ -198,7 +148,7 @@ def compile_program(draft, doc, *, bpm=108, modern=True, seed=0):
     if generation.references:
         raise RequestIssue("音乐程序暂不支持「" + "、".join(
             row[1] for row in generation.references) + "」，请拒绝这些要求或使用原生成入口。")
-    _supported(intent)
+    selected = _supported(intent)
     integer(seed, 0, 2**32 - 1, "种子")
     intent.contract().preflight(doc)
     # Original two-bar phrase. Its final rest is part of the fragment.
@@ -209,12 +159,16 @@ def compile_program(draft, doc, *, bpm=108, modern=True, seed=0):
     first = phrases // 2
     ops = [dict(op="create_motif", id="theme", length=size, notes=notes),
            dict(op="place", id="a", motif="theme", track="upper", at=0)]
-    if first > 1:
-        ops.append(dict(op="repeat", id="a_echo", fragment="a", count=first - 1))
-    ops.append(dict(op="transpose", id="b", fragment="a", at=first * size,
-                    semitones=(5, -5, 7, -7)[seed % 4]))
-    if phrases - first > 1:
-        ops.append(dict(op="repeat", id="b_echo", fragment="b", count=phrases - first - 1))
+    variations = program_keywords.develop(intent, selected, size, notes[0][2])
+    if variations:
+        ops.extend(variations)
+    else:
+        if first > 1:
+            ops.append(dict(op="repeat", id="a_echo", fragment="a", count=first - 1))
+        ops.append(dict(op="transpose", id="b", fragment="a", at=first * size,
+                        semitones=(5, -5, 7, -7)[seed % 4]))
+        if phrases - first > 1:
+            ops.append(dict(op="repeat", id="b_echo", fragment="b", count=phrases - first - 1))
     return dict(schema=SCHEMA, runtime=RUNTIME, ticksPerQN=GRID, seed=seed,
                 input=dict(intent=intent.packet(), origins=dict(generation.origins),
                            bpm=intent.bpm or bpm, modern=modern, fixed=_fixed(doc)),
@@ -231,6 +185,7 @@ class Result:
     score: dict
     bpm: int
     checks: tuple
+    trace: tuple = ()
 
 
 def _prepare(program):
@@ -275,9 +230,17 @@ def execute(program, doc=None):
         raise RequestIssue("音乐程序输入快照无效，请检查意图、锁定音和工程参数。") from exc
     if doc is not None:
         require(_fixed(doc) == data["fixed"], "工程锁定音或曲线已变化，请重新编译。")
-    machine = Machine(source, data["modern"])
+    machine = Machine(source, data["modern"], seed=program["seed"])
     for op in program["operations"]:
         machine.apply(op)
+    try:
+        return _finish(machine, program, doc, source, data, contract)
+    except RequestIssue as exc:
+        exc.trace = tuple(machine.trace)
+        raise
+
+
+def _finish(machine, program, doc, source, data, contract):
     require(any(c.track for c in machine.clips.values()), "程序没有放置任何片段。")
     score = machine.score
     score["mix"] = mixing.plan(score)
@@ -300,7 +263,7 @@ def execute(program, doc=None):
         raise
     except (ValueError, OSError, subprocess.TimeoutExpired, KeyError) as exc:
         raise RequestIssue("乐谱或编译器检查失败，原工程已保留。") from exc
-    return Result(score, data["bpm"], checks)
+    return Result(score, data["bpm"], checks, tuple(machine.trace))
 
 
 def _unique(pairs):
