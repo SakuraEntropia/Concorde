@@ -239,6 +239,7 @@ class Composer:
         tools.pack(fill="x")
         button(tools, "重新分析 · 本地", self.analyze)
         button(tools, "＋ 添加关键词", lambda: self.edit(False))
+        button(tools, "多候选", desk.open_candidates)
         ideas = tk.Frame(controls, bg=PANEL)
         ideas.pack(fill="x", pady=(4, 0))
         self.cloud_button = button(ideas, "云端分析", self.cloud_analysis)

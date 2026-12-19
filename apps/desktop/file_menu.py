@@ -40,6 +40,8 @@ class FileMenu:
             self.root.bind(f"<{mod}-{key}>", lambda e, f=fn: (f(), "break")[1])
 
     def snapshot(self):
+        # Candidate monitoring is temporary, including the transport's loop toggle.
+        monitor = self.previous_view if getattr(self, "manager", None) else {}
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
@@ -47,8 +49,8 @@ class FileMenu:
             control=self.control,
             modern=self.modern,
             bpm=self.bpm,
-            mute=self.mute.copy(),
-            loop=self.loop,
+            mute=monitor.get("mute", self.mute).copy(),
+            loop=monitor.get("loop", self.loop),
         )
 
     @property
@@ -324,6 +326,7 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.reset_monitor()
         self.composer.reset()
         self.checks = ()
         self.last_run = self.pending_run = None
