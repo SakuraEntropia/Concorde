@@ -49,6 +49,14 @@ def export(folder, stem, raw, source):
     return result.score
 
 
+WAV_NAMES = {
+    "B-comic-rules": "01-潮线-漫剧-主角觉醒-规则版.wav",
+    "B-comic-7b": "02-潮线-漫剧-主角觉醒-7B变奏版.wav",
+    "D-game-rules": "03-潮线-游戏PV-首领登场-规则版.wav",
+    "D-game-7b": "04-潮线-游戏PV-首领登场-7B变奏版.wav",
+}
+
+
 def save_result(folder, stem, request, result):
     ir = request.music_ir
     assert result.run["input"]["intent"] == request.intent.packet()
@@ -68,7 +76,8 @@ def save_result(folder, stem, request, result):
     path.with_suffix(".compiled.json").write_text(json.dumps(compiled, ensure_ascii=False, indent=2), encoding="utf-8")
     harness_replay.save(path.with_suffix(".concorde-run"), result.run)
     audio.midi(path.with_suffix(".mid"), result.score, ir.bpm)
-    audio.render(path.with_suffix(".wav"), result.score, ir.bpm, data["mute"])
+    wav_path = folder / WAV_NAMES.get(stem, stem + ".wav")
+    audio.render(wav_path, result.score, ir.bpm, data["mute"])
     assert projects.read(path.with_suffix(".concorde")) == data
     assert MusicIR.from_json(path.with_suffix(".music-ir.json").read_text(encoding="utf-8")) == ir
     assert harness_replay.replay(harness_replay.read(path.with_suffix(".concorde-run"))).score == result.score
@@ -78,7 +87,7 @@ def save_result(folder, stem, request, result):
         if e["actual_tick"] is not None:
             assert e["target_tick"] == e["actual_tick"]
             assert any(round(n[1]*480) == e["actual_tick"] for n in imported["score"][e["track"]])
-    with wave.open(str(path.with_suffix(".wav")), "rb") as wav:
+    with wave.open(str(wav_path), "rb") as wav:
         assert abs(wav.getnframes()/wav.getframerate()-ir.seconds) < .001
         assert any(wav.readframes(wav.getnframes()))
     print(stem, ir.bpm, round(ir.seconds, 3), {r:len(result.score[r]) for r in ROLES}, flush=True)
