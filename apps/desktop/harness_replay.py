@@ -12,6 +12,7 @@ import deepseek
 import intent as musical
 import mixing
 import projects
+import semantic_intent
 from session import RequestIssue, ROLES
 from song_form import AUTO, GENRES
 
@@ -153,7 +154,16 @@ def record(
     partial = bool(control) or block is not None
     if partial and intent is not None:
         raise RequestIssue("单独调节音乐意图只适用于整曲创作。")
-    intent = intent or musical.parse(request, AUTO if partial else genre, partial=partial)
+    prompt = request
+    if isinstance(intent, semantic_intent.Document):
+        prompt = intent.raw
+        generation = intent.compile()
+        intent, request = generation.intent, generation.request
+        genre = AUTO if intent.genre == musical.FREE else intent.genre
+    else:
+        intent = intent or musical.parse(prompt, AUTO if partial else genre, partial=partial)
+        if recorder and not partial:
+            request = musical.cloud_request(prompt)
     if not partial and not recorder and _same_source(doc, intent, previous):
         doc = previous["input"]["doc"]
         span = (0, doc["lengthQN"])
@@ -163,8 +173,8 @@ def record(
         doc=deepcopy(doc),
         # Freeze the actual provider instruction too. Replay must not depend on
         # changes to the alias dictionary or on parsing the user's prompt again.
-        request=musical.cloud_request(request) if recorder and not partial else request,
-        prompt=request,
+        request=request,
+        prompt=prompt,
         intent=intent.packet(),
         role=role,
         span=list(span),
@@ -303,6 +313,8 @@ def main():
     inspect = commands.add_parser("intent", help="仅解析音乐意图并打印 JSON")
     capture = commands.add_parser("record", help="用本地编配器录制整曲")
     inspect.add_argument("prompt")
+    inspect.add_argument("--semantic", action="store_true", help="输出带来源与决定的 intent/2")
+    inspect.add_argument("--suggest", action="append", default=[], help="添加一条待选模拟建议")
     inspect.add_argument("-o", "--output", type=Path, help="保存可编辑的意图 JSON")
     source = capture.add_mutually_exclusive_group(required=True)
     source.add_argument("prompt", nargs="?")
@@ -327,8 +339,16 @@ def main():
                 if not sep or not value or name in changes:
                     parser.error("请用 --set 参数=值，每个参数只设置一次。")
                 changes[name] = value
-            if args.action == "record" and args.intent_file:
-                intent = musical.Intent.from_packet(read(args.intent_file))
+            if args.action == "intent" and args.semantic:
+                intent = semantic_intent.analyze(args.prompt, suggestions=args.suggest)
+            elif args.action == "intent" and args.suggest:
+                parser.error("--suggest 需与 --semantic 一起使用。")
+            elif args.action == "record" and args.intent_file:
+                packet = read(args.intent_file)
+                if isinstance(packet, dict) and packet.get("schema") == semantic_intent.SCHEMA:
+                    intent = semantic_intent.Document.from_packet(packet)
+                else:
+                    intent = musical.Intent.from_packet(packet)
             else:
                 intent = musical.parse(args.prompt)
             intent = intent.with_values(changes)
