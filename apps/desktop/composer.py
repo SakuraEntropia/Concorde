@@ -9,6 +9,8 @@ from tkinter import ttk
 
 import cloud_panel
 import intent_panel
+import keyword_audition
+from keyword_examples import EXAMPLES
 import music_keywords as kw
 import semantic_intent as sem
 import suggestions
@@ -84,7 +86,7 @@ def edit_text(value):
     return value.text
 
 
-def keyword_dialog(parent, doc, item, apply):
+def keyword_dialog(parent, doc, item, apply, player):
     w, box = cloud_panel.dialog(parent, "Concorde  /  修改要求" if item else "Concorde  /  添加关键词")
     category = ttk.Combobox(box, values=("全部类别", *kw.CATEGORIES.values()),
                             state="readonly", width=12, name="category")
@@ -99,12 +101,14 @@ def keyword_dialog(parent, doc, item, apply):
     results.configure(yscrollcommand=scroll.set)
     help_text = ttk.Label(box, wraplength=400, width=49)
     help_text.grid(row=2, column=0, columnspan=2, sticky="ew")
+    listener = keyword_audition.Controls(box, player)
+    listener.grid(row=3, column=0, columnspan=2, sticky="ew")
     ttk.Label(box, text="参数与范围可改写，例如「速度95」「第3小节加入钢琴」").grid(
-        row=3, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        row=4, column=0, columnspan=2, sticky="w", pady=(6, 4))
     phrase = ttk.Combobox(box, name="phrase")
-    phrase.grid(row=4, column=0, columnspan=2, sticky="ew")
+    phrase.grid(row=5, column=0, columnspan=2, sticky="ew")
     preview = ttk.Label(box, wraplength=400, width=49)
-    preview.grid(row=5, column=0, columnspan=2, sticky="ew", pady=8)
+    preview.grid(row=6, column=0, columnspan=2, sticky="ew", pady=8)
     words = []
 
     def changed():
@@ -130,6 +134,7 @@ def keyword_dialog(parent, doc, item, apply):
     def select(*_):
         if results.curselection():
             word = words[results.curselection()[0]]
+            listener.select(word.id)
             examples = templates(word)
             help_text.configure(text=word.explanation)
             phrase.configure(values=examples)
@@ -138,6 +143,9 @@ def keyword_dialog(parent, doc, item, apply):
 
     def refresh(*_):
         words[:] = search(query.get(), category.get() if category.current() else None)
+        # Prefer the named technique 倒影 over the scene alias 水中倒影.
+        term = kw.spelling(query.get())
+        words.sort(key=lambda word: kw.spelling(word.zh) != term)
         results.delete(0, "end")
         for word in words:
             results.insert("end", f"{kw.CATEGORIES[word.category]}    {word.zh}    {word.en}")
@@ -146,6 +154,7 @@ def keyword_dialog(parent, doc, item, apply):
             results.activate(0)
             select()
         else:
+            listener.select(None)
             help_text.configure(text="未找到匹配词条。可在下方输入自定义要求。")
             phrase.configure(values=())
             phrase.set(query.get())
@@ -171,9 +180,9 @@ def keyword_dialog(parent, doc, item, apply):
     phrase.bind("<<ComboboxSelected>>", show)
     for widget in (query, results, phrase):
         widget.bind("<Return>", submit)
-    ttk.Button(box, text="取消", command=w.destroy).grid(row=6, column=0, sticky="w")
+    ttk.Button(box, text="取消", command=w.destroy).grid(row=7, column=0, sticky="w")
     ttk.Button(box, text="修改并采纳" if item else "添加并采纳",
-               command=submit, name="apply").grid(row=6, column=1, sticky="e")
+               command=submit, name="apply").grid(row=7, column=1, sticky="e")
     word = kw.BY_ID.get(item.value.concept) if item else None
     query.variable.set(word.zh if word else item.value.text if item else "")
     if item:
@@ -185,6 +194,7 @@ def keyword_dialog(parent, doc, item, apply):
 class Composer:
     def __init__(self, desk):
         self.desk = desk
+        self.listener = keyword_audition.Player(desk)
         self.doc = None
         self.visible = False
         self.rows = {}
@@ -211,6 +221,7 @@ class Composer:
         head = row(0)
         tk.Label(head, text="意图草稿", font=("", -15, "bold"), bg=PANEL, fg=MINT).pack(
             side="left", padx=(0, 8))
+        self.listen_button = button(head, "试听示例", self.listen)
         button(head, "取消草稿", self.cancel)
         button(head, "收起", self.hide)
         self.input_area = row(1)
@@ -550,6 +561,9 @@ class Composer:
     def selected(self, event=None):
         ref = self.tree.focus()
         item = self.rows.get(ref)
+        available = item and item.value.concept in EXAMPLES
+        self.listen_button.configure(text="试听示例" if available else "暂无试听")
+        self.listen_button.state(["!disabled" if available else "disabled"])
         for key, button in self.buttons.items():
             enabled = item and (not item.decision.locked or key == "lock")
             if item and key == "lock":
@@ -600,11 +614,29 @@ class Composer:
         except RequestIssue as exc:
             self.report(str(exc), True)
 
+    def listen(self):
+        item = self.rows.get(self.tree.focus())
+        if not item or item.value.concept not in EXAMPLES:
+            return
+        w, box = cloud_panel.dialog(self.desk.root, "Concorde  /  关键词试听")
+        ids = tuple(EXAMPLES)
+        choices = ttk.Combobox(box, name="examples", state="readonly",
+                               values=[kw.BY_ID[key].zh for key in ids])
+        choices.grid(sticky="ew")
+        choices.current(ids.index(item.value.concept))
+        controls = keyword_audition.Controls(box, self.listener)
+        controls.grid(sticky="ew", pady=8)
+        controls.select(item.value.concept)
+        choices.bind("<<ComboboxSelected>>", lambda e: controls.select(ids[choices.current()]))
+        ttk.Button(box, text="关闭", command=w.destroy).grid(sticky="e")
+        cloud_panel.place(w, choices)
+
     def edit(self, existing):
         item = self.rows.get(self.tree.focus()) if existing else None
         if existing and (not item or item.decision.locked):
             return
-        keyword_dialog(self.desk.root, self.doc or sem.Document("", ()), item, self.update)
+        keyword_dialog(self.desk.root, self.doc or sem.Document("", ()), item, self.update,
+                       self.listener)
 
     def ready(self):
         if not self.doc or self.doc.raw != self.raw:

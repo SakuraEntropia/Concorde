@@ -231,9 +231,9 @@ KEYWORDS = (
           "相邻音沿音阶移动，使旋律平滑。", "melody.leap"),
     entry("melody.leap", "跳进", "Leap", "大跳",
           "越过相邻级数的音程可突出重音。", "melody.step"),
-    entry("melody.rise", "上行", "Ascending line", "向上进行",
+    entry("melody.rise", "上行", "Ascending line", "向上进行|上行旋律",
           "连续抬高音区可增强趋向感。", "melody.fall"),
-    entry("melody.fall", "下行", "Descending line", "向下进行",
+    entry("melody.fall", "下行", "Descending line", "向下进行|下行旋律",
           "逐步回落可为乐句收束。", "melody.rise"),
 
     technique("harmony.pedal", "持续低音", "Pedal point", "低音持续",
@@ -280,6 +280,8 @@ KEYWORDS = (
               "反转种子音高的先后顺序。", "motif.inversion"),
     technique("motif.inversion", "倒影", "Inversion", "invert|音程倒影|动机倒影",
               "反转音程方向，明确指定动机时围绕首音翻转种子。", "motif.retrograde"),
+    entry("motif.transpose", "移调", "Transposition", "transpose",
+          "每个音升降相同的半音数，保留旋律的音程和节奏。", "motif.variation"),
 
     track("instrument.piano", "钢琴", "Piano", "钢琴声", "upper",
           "按主轨安排钢琴进出，不指定风格或切换音色。", "melody.lead"),

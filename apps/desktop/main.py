@@ -268,6 +268,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             return
         if not self.may_leave():
             return
+        self.composer.listener.close()
         if hasattr(self, "audition"):
             self.audition.stop()
         self.closed = True
@@ -1821,6 +1822,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.head = 0
 
     def play(self, selection=False):
+        self.composer.listener.stop()
         if not self.running and not any(self.active()[r] for r in NAMES):
             self.status = "空工程 · 在钢琴窗写音或输入音乐要求"
             self.draw()
