@@ -108,6 +108,8 @@ Concorde 把音乐存成带事件 ID 的音符、段落、和声与锁定关系�
 
 **手工与离线编配**　无需密钥可自行写谱。选择「仅离线」启用原有编配器，相关曲式示例和效果数据只描述离线版本。仓库不含训练完成的音乐 LoRA。
 
+**录制与离线回放**　采纳后选「文件 → 导出上次采纳的生成记录」，再用「文件 → 离线回放生成记录」在新工程中复现。回放无需 API Key，会重新执行本地检查并核对乐谱。记录含原谱和对话，请谨慎分享。[操作与命令行示例](apps/desktop/README.md#录制与离线回放)
+
 要查看模型收到的内容，可以沿着一个真实片段读下去。[生成请求](compiler/examples/run/piano.generate.json) → [持续音冲突诊断](compiler/examples/run/piano.review.json) → [单音修改](compiler/examples/run/piano.patch.json) → [复检](compiler/examples/run/piano.after.json)。这组演示由确定性规则给出修改，未调用模型。
 
 ## 研究与复现

@@ -2,16 +2,25 @@
 
 import tkinter as tk
 import time
+import wave
 from copy import deepcopy
 from unittest.mock import patch
 from main import Desk, MAC
 import curve_editor
 from session import ROLES
 import projects
+import harness_replay
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def check_audio(output, path, loop):
+    # Exercise the real key renderer without requiring system audio in CI.
+    with wave.open(str(path), "rb") as wav:
+        assert any(wav.readframes(wav.getnframes()))
+
+
+@patch("audio.Output.start", new=check_audio)
 def smoke():
     root = tk.Tk()
     failures = []
@@ -157,6 +166,8 @@ def smoke():
             assert (
                 m.doc["drums"] == initial["drums"] and m.doc["bass"] != initial["bass"]
             )
+            assert "drums" in m.last_run["kept"]
+            assert harness_replay.replay(m.last_run).score == m.doc
             m.undo()
             click(48, 83 + m.lane_height + 12)
             slide(100)
@@ -243,13 +254,15 @@ def smoke():
             m.send("倒影")
             m.cancel()
             assert m.doc == initial and not m.busy
+            last_run = m.last_run
             with patch(
-                "main.compose",
+                "harness_replay.compose",
                 side_effect=ValueError("SYS-003 noisy machine diagnostic"),
             ):
                 m.send("倒影")
                 wait()
             assert "SYS" not in m.message and m.doc == initial
+            assert m.last_run is last_run and m.pending_run is None
             print(width, height, "passed", flush=True)
         with (
             TemporaryDirectory() as tmp,

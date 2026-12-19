@@ -27,7 +27,7 @@ from song_form import AUTO, GENRES, ideas_for
 from session import ROLES as NAMES, RequestIssue
 from arrangement import demo, LABELS as TRACKS, scope
 from file_menu import FileMenu, blank_score
-from assistant_engine import compose
+import harness_replay
 from viewport import Roll, clamp
 
 BG = "#131417"
@@ -1534,39 +1534,27 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.message = ""
         self.draw()
         original = self.doc
+        self.cancel_cloud = threading.Event()
+        self.progress = SimpleQueue()
         if self.cloud:
-            self.cancel_cloud = threading.Event()
-            self.progress = SimpleQueue()
             self.status = "理解创作意图…"
             self.draw()
-            f = self.pool.submit(
-                deepseek.generate,
-                self.cloud,
-                original if shape is None else dict(original, shape=shape),
-                self.history,
-                NAMES[self.role],
-                block[1] if block else self.span,
-                self.modern,
-                self.control,
-                self.genre,
-                self.bpm,
-                self.cancel_cloud,
-                block[0] if block else None,
-                self.turns[-6:],
-                self.progress,
-            )
-        else:
-            f = self.pool.submit(
-                compose,
-                original if shape is None else dict(original, shape=shape),
-                self.history,
-                NAMES[self.role],
-                self.span,
-                self.modern,
-                bool(self.control),
-                control=self.control,
-                genre=self.genre,
-            )
+        f = self.pool.submit(
+            harness_replay.record,
+            self.cloud,
+            original if shape is None else dict(original, shape=shape),
+            self.history,
+            NAMES[self.role],
+            block[1] if block else self.span,
+            self.modern,
+            self.control,
+            self.genre,
+            self.bpm,
+            self.cancel_cloud,
+            block[0] if block else None,
+            self.turns[-6:],
+            self.progress,
+        )
         self.future = f
 
         def done():
@@ -1581,7 +1569,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.busy = False
             self.future = None
             try:
-                edit = f.result()
+                edit, run = f.result()
             except RequestIssue as ex:
                 self.pending_block = block
                 self.message = str(ex)
@@ -1606,11 +1594,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.sel = None
                 self.before = False
                 self.plan = getattr(edit, "plan", {})
-                self.proposal = edit.score.copy()
-                if not block and not self.control:
-                    self.proposal["mix"] = mixing.plan(edit.score, self.plan.get("mix"))
-                elif "mix" in original:
-                    self.proposal["mix"] = original["mix"]
+                self.pending_run = run
+                self.proposal = edit.score
                 self.preview = self.proposal.copy()
                 self.proposal_contract = getattr(edit, "contract", None)
                 if block:
@@ -1661,6 +1646,11 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.status = "当前组合与保护范围冲突，请重新选择音轨"
                 self.draw()
                 return
+        if candidate != self.doc:
+            self.last_run = harness_replay.accepted(
+                self.pending_run, self.proposal, candidate
+            )
+        self.pending_run = None
         self.preview = self.proposal = self.previous_view = None
         self.before = False
         self.c.focus_set()
@@ -1711,6 +1701,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.future.cancel()
         self.future = None
         self.busy = self.before = False
+        self.pending_run = None
         self.preview = self.proposal = None
         if self.previous_view:
             self.stop()

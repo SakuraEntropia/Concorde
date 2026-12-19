@@ -105,6 +105,26 @@
 
 MIDI 使用格式 1，含速度轨和六条音乐轨，鼓组走通道 10。MIDI 包含静音轨，WAV 按当前可听混音导出。预览时可导出当前 A 或 B。使用外部插件时 WAV 为 44.1 kHz、16 位立体声。只有内置合成时使用 22.05 kHz、16 位单声道。Windows 使用 winsound，macOS 使用 afplay。
 
+## 录制与离线回放
+
+1. 用 AI 作曲、局部改写或「仅离线」生成一次。若出现 A/B 预览，选好各轨并采纳。自动采纳的整曲也能导出。
+2. 在切换工程、退出或采纳下一次生成前，选「文件 → 导出上次采纳的生成记录…」保存 `.concorde-run`。只在内存中保留当前工程最近一次成功采纳的记录。取消、生成失败和之后的手工修改不会改写这份记录。普通 `.concorde` 工程不包含记录。
+3. 选「文件 → 离线回放生成记录…」。回放无需账号或 API Key。核对成功后打开未保存的新工程，原工程有未保存的修改时会先询问。按空格试听或另存为。检查失败时保留当前工程，不会请求模型补齐缺失的响应。
+
+在仓库根目录可直接用 Python 3.10+ 和 Node.js 24 验证。Windows 可将 `python3` 换成 `py -3`。
+
+~~~sh
+python3 apps/desktop/harness_replay.py record "写8小节配乐" -o demo.concorde-run
+python3 apps/desktop/harness_replay.py replay demo.concorde-run
+python3 apps/desktop/harness_replay.py replay demo.concorde-run -o copy.concorde
+~~~
+
+命令行 `record` 使用本地编配器。AI 记录从工作台导出，同一个 `replay` 命令可以验证两种记录。成功时打印相同的乐谱 SHA-256，省略 `-o` 只检查。失败时返回非零退出码，命令行不会覆盖已有文件。
+
+**复现范围**　[Harness](harness_replay.py) 读取版本化 JSON（`concorde.run/1`），重建原始输入。AI 记录逐轮比对请求并使用已录制的响应，重新走计划、生成、编译和复核流程。本地记录重跑离线编配器。两者均恢复自动混音和逐轨选择，核对乐谱摘要、调用记录摘要、计划与目标轨。建议保留录制时的程序版本，模板或编译规则变化可能导致校验失败。回放保留录制时的 BPM，重置静音和循环，不加载插件。音色和 WAV 波形可能因设备或音源而异。
+
+**隐私**　记录含原谱、指令、选区，以及 AI 请求使用的最近六轮采纳对话、模型标识和本次各轮 JSON 请求与响应。不会保存客户端的 API Key、HTTP 认证头或插件状态。内容是明文，请勿在创作指令中写入密钥。文件摘要用于核对复现结果，不能认证文件来源。
+
 ## 钢琴卷帘
 
 - 点击轨头切换声部，M 静音。点击概览定位，拖动标尺框选。Ctrl/⌘ + K 调出行内输入框。
@@ -122,4 +142,5 @@ MIDI 使用格式 1，含速度轨和六条音乐轨，鼓组走通道 10。MIDI
 npm test
 python3 -m unittest discover -s apps/desktop
 python3 apps/desktop/gui_smoke.py
+python3 apps/desktop/gui_cloud.py
 ~~~

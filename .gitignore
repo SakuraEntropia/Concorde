@@ -1,4 +1,5 @@
 /.concorde-local/
+*.concorde-run
 __pycache__/
 *.py[cod]
 .DS_Store

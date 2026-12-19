@@ -5,12 +5,14 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from arrangement import project
 from song_form import AUTO
-from session import ROLES
+from session import RequestIssue, ROLES
 import projects
 import cloud_panel
+import harness_replay
 from plugin_panel import confirm_rack
 
 FILTER = [("Concorde 工程", "*.concorde")]
+RUN_FILTER = [("Concorde 生成记录", "*.concorde-run")]
 
 
 def blank_score():
@@ -25,6 +27,7 @@ class FileMenu:
     title = "未命名"
 
     def init_files(self, mod, shortcut):
+        self.last_run = self.pending_run = None
         self.saved = self.snapshot()
         self.shortcut = shortcut
         for key, fn in (
@@ -90,6 +93,15 @@ class FileMenu:
         menu.add_command(label="导出混音 WAV…", command=lambda: self.export("wav"))
         menu.add_separator()
         menu.add_command(
+            label="导出上次采纳的生成记录…",
+            command=self.export_run,
+            state=(
+                "normal" if self.last_run and not (self.busy or self.preview) else "disabled"
+            ),
+        )
+        menu.add_command(label="离线回放生成记录…", command=self.replay_run)
+        menu.add_separator()
+        menu.add_command(
             label="模型设置 · API Key…", command=lambda: cloud_panel.settings(self)
         )
         action("框选乐谱代码…", lambda: cloud_panel.score_code(self), "J")
@@ -150,6 +162,64 @@ class FileMenu:
         self.status = "工程已保存"
         self.draw()
         return True
+
+    def export_run(self):
+        if not self.last_run or not self.ready_for_file():
+            return
+        name = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="导出生成记录（含原谱、指令、对话和模型响应）",
+            filetypes=RUN_FILTER,
+            initialfile=self.title + ".concorde-run",
+            defaultextension=".concorde-run",
+        )
+        if not name:
+            return
+        try:
+            harness_replay.save(name, self.last_run)
+        except (ValueError, OSError, RecursionError):
+            messagebox.showerror("未导出", "请检查记录大小和保存位置。", parent=self.root)
+            return
+        self.status = "已导出生成记录 · 包含原谱和对话，请谨慎分享"
+        self.draw()
+
+    def replay_run(self):
+        if not self.ready_for_file():
+            return
+        name = filedialog.askopenfilename(
+            parent=self.root, title="离线回放生成记录", filetypes=RUN_FILTER
+        )
+        if not name:
+            return
+        self.busy = True
+        self.cancel_cloud = None
+        self.status = "离线回放并核对乐谱…"
+        self.draw()
+        job = self.future = self.pool.submit(harness_replay.replay_project, name)
+
+        def done():
+            if self.closed or self.future is not job:
+                return
+            if not job.done():
+                self.root.after(40, done)
+                return
+            self.busy = False
+            self.future = None
+            self.status = "当前工程已保留"
+            self.draw()
+            try:
+                data = job.result()
+            except (ValueError, OSError, RequestIssue) as exc:
+                messagebox.showerror("无法回放", str(exc), parent=self.root)
+                return
+            if self.may_leave():
+                self.load_project(None, data)
+                self.title = Path(name).stem + " · 回放"
+                self.saved = None
+                self.status = "离线回放一致 · 按空格试听，另存为新工程"
+                self.draw()
+
+        done()
 
     def open_example(self):
         from arrangement import demo
@@ -248,6 +318,7 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.last_run = self.pending_run = None
         if self.panel:
             self.panel.close()
         self.rack = data.get("rack", {})

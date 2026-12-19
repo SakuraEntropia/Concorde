@@ -123,6 +123,7 @@ def smoke():
         assert desk.preview == expect and desk.doc == before, desk.message
         desk.accept()
         assert desk.doc == expect
+        accepted_run = desk.last_run
         with patch.object(desk.player, "start") as started:
             desk.play(True)
             wait(lambda: desk.render_job is None)
@@ -133,6 +134,10 @@ def smoke():
         desk.undo(True)
         assert desk.doc == expect
         with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "selection.concorde-run"
+            with patch("file_menu.filedialog.asksaveasfilename", return_value=str(trace)):
+                desk.export_run()
+            assert "unit-test-dummy" not in trace.read_text(encoding="utf-8")
             path = Path(tmp) / "cue.mid"
             audio.midi(path, desk.doc, desk.bpm)
             with patch(
@@ -143,6 +148,34 @@ def smoke():
             assert [n[1:] for n in desk.doc["upper"]] == [
                 n[1:] for n in expect["upper"]
             ]
+            assert desk.last_run is None
+            prior = desk.snapshot()
+            with (
+                patch("file_menu.filedialog.askopenfilename", return_value=str(trace)),
+                patch("file_menu.messagebox.askyesnocancel", return_value=None),
+                patch.object(desk.cloud, "call", side_effect=AssertionError),
+            ):
+                desk.replay_run()
+                wait(lambda: not desk.busy)
+                assert desk.snapshot() == prior
+            desk.cloud = None
+            desk.offline = True
+            with (
+                patch("file_menu.filedialog.askopenfilename", return_value=str(trace)),
+                patch("file_menu.messagebox.askyesnocancel", return_value=False),
+                patch("deepseek.Client.call", side_effect=AssertionError),
+            ):
+                desk.replay_run()
+                wait(lambda: not desk.busy)
+                assert desk.doc == expect and desk.path is None and desk.dirty
+                assert desk.bpm == accepted_run["input"]["bpm"] and not desk.rack
+                trace.write_text("{}", encoding="utf-8")
+                with patch("file_menu.messagebox.showerror") as error:
+                    desk.replay_run()
+                    wait(lambda: not desk.busy)
+                    error.assert_called_once()
+                    assert desk.doc == expect and desk.dirty
+            print("GUI: record export, cancelled open, offline replay and corrupt input OK")
         print(
             "GUI: 2 to 8 bars, only final onset shifted, selection audio, undo/redo and MIDI reimport OK"
         )

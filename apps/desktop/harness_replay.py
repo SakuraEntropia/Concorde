@@ -1,0 +1,290 @@
+"""Record one desktop generation and replay its local pipeline without a provider."""
+
+import argparse
+from copy import deepcopy
+from hashlib import sha256
+import json
+from pathlib import Path
+import threading
+
+from assistant_engine import compose
+import deepseek
+import mixing
+import projects
+from session import RequestIssue, ROLES
+from song_form import AUTO, GENRES
+
+SCHEMA = "concorde.run/1"
+
+
+class ReplayError(ValueError):
+    """The recording cannot reproduce the accepted edit."""
+
+
+def _json(value):
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def _digest(value):
+    return sha256(_json(value)).hexdigest()
+
+
+class _Recorder:
+    """Capture the JSON boundary only. Never serialize the client or HTTP headers."""
+
+    def __init__(self, client):
+        self.model = client.model
+        self._client = client
+        self.calls = []
+
+    def call(self, payload):
+        request = deepcopy(payload)
+        response = self._client.call(payload)
+        self.calls.append(dict(request=request, response=deepcopy(response)))
+        return response
+
+
+class _Playback:
+    def __init__(self, model, calls):
+        self.model = model
+        self.calls = calls
+        self.index = 0
+
+    def call(self, payload):
+        step = self.index + 1
+        if self.index == len(self.calls):
+            raise ReplayError(f"缺少第 {step} 轮模型响应。")
+        item = self.calls[self.index]
+        if _json(payload) != _json(item["request"]):
+            raise ReplayError(f"第 {step} 轮请求与记录不一致，请检查输入和程序版本。")
+        self.index += 1
+        return deepcopy(item["response"])
+
+
+def _execute(client, inputs, cancel, progress):
+    # Use the same generation, review and mix paths for both record and replay.
+    doc = inputs["doc"]
+    args = (
+        doc, inputs["request"], inputs["role"], tuple(inputs["span"]), inputs["modern"]
+    )
+    control, genre, block = inputs["control"], inputs["genre"], inputs["block"]
+    if client is None:
+        edit = compose(*args, bool(control), control=control, genre=genre)
+    else:
+        edit = deepseek.generate(
+            client,
+            *args,
+            control,
+            genre,
+            inputs["bpm"],
+            cancel,
+            block=None if block is None else set(block),
+            history=inputs["history"],
+            progress=progress,
+            instruments=inputs["instruments"],
+        )
+    if not control and block is None:
+        edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
+    elif "mix" in doc:
+        edit.score["mix"] = deepcopy(doc["mix"])
+    return edit
+
+
+def _result(edit, run):
+    return dict(
+        scoreSha256=_digest(edit.score),
+        # Also detect changes that need not alter notes, e.g. BPM or the final review.
+        traceSha256=_digest([run["model"], run["input"], run["calls"]]),
+        plan=getattr(edit, "plan", None),
+        role=edit.role,
+    )
+
+
+def record(
+    client,
+    doc,
+    request,
+    role,
+    span,
+    modern,
+    control,
+    genre,
+    bpm,
+    cancel=None,
+    block=None,
+    history=(),
+    progress=None,
+):
+    """Return the proposed Edit and a detached, JSON-safe run. None means local."""
+    if client is None and block is not None:
+        raise RequestIssue("局部改写需要连接 AI")
+    recorder = _Recorder(client) if client is not None else None
+    instruments = deepseek.instrument_catalog(control, block) if recorder else {}
+    inputs = dict(
+        doc=deepcopy(doc),
+        request=request,
+        role=role,
+        span=list(span),
+        modern=modern,
+        control=control,
+        genre=genre,
+        bpm=bpm,
+        block=None if block is None else sorted(block),
+        history=deepcopy(history) if recorder else [],
+        instruments={str(i): name for i, name in instruments.items()},
+    )
+    edit = _execute(recorder, inputs, cancel or threading.Event(), progress)
+    run = dict(
+        schema=SCHEMA,
+        model=recorder.model if recorder else None,
+        input=inputs,
+        calls=recorder.calls if recorder else [],
+        kept=[],
+    )
+    run["result"] = deepcopy(_result(edit, run))
+    return edit, run
+
+
+def accepted(run, proposal, candidate):
+    """Remember the user's per-track A/B choices, not a second copy of the score."""
+    kept = [r for r in ROLES if proposal[r] != candidate[r]]
+    if not kept:
+        return run
+    result = dict(run["result"], scoreSha256=_digest(candidate))
+    return dict(run, kept=kept, result=result)
+
+
+def _project(inputs, score):
+    # A run is portable musical data. Never restore native plugin paths or states.
+    return projects.validate(
+        dict(
+            schema=projects.SCHEMA,
+            score=score,
+            control=inputs["control"],
+            modern=inputs["modern"],
+            bpm=inputs["bpm"],
+            mute=[False] * len(ROLES),
+            loop=False,
+        )
+    )
+
+
+def _check(run):
+    if not isinstance(run, dict) or run.get("schema") != SCHEMA:
+        raise ReplayError("无法识别生成记录版本。")
+    data = run["input"]
+    _project(data, data["doc"])
+    a, b = data["span"]
+    block = data["block"]
+    if block is not None and not (
+        isinstance(block, list) and all(isinstance(i, str) for i in block)
+        and block == sorted(set(block))
+    ):
+        raise ReplayError("生成记录的选区无效。")
+    if not (
+        data["role"] in ROLES
+        and data["genre"] in GENRES
+        and isinstance(data["request"], str)
+        and isinstance(data["history"], (list, tuple))
+        and type(a) in (int, float) and type(b) in (int, float)
+        and 0 <= a < b <= data["doc"]["lengthQN"]
+        and isinstance(data["instruments"], dict)
+        and isinstance(run["kept"], list)
+        and set(run["kept"]) <= set(ROLES)
+        and isinstance(run["calls"], list)
+        and len(run["calls"]) <= 4
+    ):
+        raise ReplayError("生成记录的输入或轮次无效。")
+    if run["model"] is None:
+        if run["calls"] or block is not None:
+            raise ReplayError("本地编配记录不应含模型调用或选区代码。")
+    elif not isinstance(run["model"], str):
+        raise ReplayError("生成记录的模型标识无效。")
+
+
+def replay(run):
+    """Recompute the Edit. There is no online fallback, even for a missing turn."""
+    try:
+        _check(run)
+        inputs = run["input"]
+        client = None if run["model"] is None else _Playback(run["model"], run["calls"])
+        edit = _execute(client, inputs, threading.Event(), None)
+        if client and client.index != len(client.calls):
+            raise ReplayError("生成记录含多余的模型响应。")
+        for role in run["kept"]:
+            edit.score[role] = deepcopy(inputs["doc"][role])
+            if role == "keys":
+                edit.score["harmony"] = inputs["doc"]["harmony"].copy()
+        if getattr(edit, "contract", None):
+            edit.contract.verify(inputs["doc"], edit.score)
+        _project(inputs, edit.score)
+        if _json(_result(edit, run)) != _json(run["result"]):
+            raise ReplayError("回放乐谱、创作计划或调用记录与录制结果不一致。")
+        return edit
+    except ReplayError:
+        raise
+    except RequestIssue as exc:
+        raise ReplayError(f"离线回放未完成。{exc}") from exc
+    except (
+        ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError
+    ) as exc:
+        raise ReplayError("生成记录损坏或不兼容。") from exc
+
+
+def save(path, run):
+    projects.atomic(path, run)
+
+
+def read(path):
+    with Path(path).open("rb") as f:
+        raw = f.read(projects.LIMIT + 1)
+    if len(raw) > projects.LIMIT:
+        raise ReplayError("生成记录过大。")
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise ReplayError("生成记录不是有效的 JSON。") from exc
+
+
+def replay_project(path):
+    run = read(path)
+    edit = replay(run)
+    return _project(run["input"], edit.score)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Concorde 离线生成记录与回放")
+    commands = parser.add_subparsers(dest="action", required=True)
+    capture = commands.add_parser("record", help="用本地编配器录制整曲")
+    capture.add_argument("prompt")
+    capture.add_argument("-o", "--output", type=Path, required=True)
+    play = commands.add_parser("replay", help="断网重跑并核对乐谱，可输出新工程")
+    play.add_argument("run", type=Path)
+    play.add_argument("-o", "--output", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.output and args.output.exists():
+            parser.error("输出文件已存在，请另选新文件。")
+        if args.action == "record":
+            from arrangement import project
+
+            doc = project()
+            edit, run = record(
+                None, doc, args.prompt, "upper", (0, doc["lengthQN"]), True, 0, AUTO, 108
+            )
+            save(args.output, run)
+            score = edit.score
+        else:
+            data = replay_project(args.run)
+            if args.output:
+                projects.save(args.output, data)
+            score = data["score"]
+        print(f"{args.action} OK  score SHA-256 {_digest(score)}")
+    except (OSError, RequestIssue, ValueError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

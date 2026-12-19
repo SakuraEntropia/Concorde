@@ -266,6 +266,12 @@ def apply(doc, d, control, role, span, request, genre, contract=None):
     return d
 
 
+def instrument_catalog(control, block):
+    if block is not None or control or not orchestra.available():
+        return {}
+    return orchestra.NAMES
+
+
 def generate(
     client,
     doc,
@@ -280,6 +286,8 @@ def generate(
     block=None,
     history=(),
     progress=None,
+    *,
+    instruments=None,
 ):
     if not request.strip() or len(request) > 1000:
         raise RequestIssue("请输入 1 到 1000 字的音乐要求。")
@@ -288,7 +296,7 @@ def generate(
     contract = ec.from_request(request) if not local else ec.Contract()
     info = dict(
         instruments=(
-            orchestra.NAMES if not (local or control) and orchestra.available() else {}
+            instrument_catalog(control, block) if instruments is None else instruments
         ),
         constraints=contract.packet(),
         aesthetics=harness.observations(doc, genre, request, bool(control)),
