@@ -40,6 +40,8 @@ class FileMenu:
             self.root.bind(f"<{mod}-{key}>", lambda e, f=fn: (f(), "break")[1])
 
     def snapshot(self):
+        # Comparison controls are temporary, even for the dirty indicator.
+        view = self.previous_view if self.preview else None
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
@@ -47,8 +49,8 @@ class FileMenu:
             control=self.control,
             modern=self.modern,
             bpm=self.bpm,
-            mute=self.mute.copy(),
-            loop=self.loop,
+            mute=(view["mute"] if view else self.mute).copy(),
+            loop=view["loop"] if view else self.loop,
         )
 
     @property
@@ -324,6 +326,7 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.reset_monitor()
         self.composer.reset()
         self.checks = ()
         self.last_run = self.pending_run = None

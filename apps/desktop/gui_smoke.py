@@ -51,6 +51,8 @@ def smoke():
         # Avoid desktop overlays that obscure the bottom-right of wide windows.
         if root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y) is None:
             root.geometry(f"-{max(0, root.winfo_screenwidth() - 1050)}+0")
+            # Other windows can cover the new position too. Keep the real hit test.
+            root.attributes("-topmost", True)
             root.update()
         assert (
             root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y)
