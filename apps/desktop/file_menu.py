@@ -8,9 +8,11 @@ from song_form import AUTO
 from session import RequestIssue, ROLES
 import projects
 import cloud_panel
+import cue_sheet
 import harness_replay
 import intent_panel
 from plugin_panel import confirm_rack
+from history_session import HistorySession
 
 FILTER = [("Concorde 工程", "*.concorde")]
 RUN_FILTER = [("Concorde 生成记录", "*.concorde-run")]
@@ -23,13 +25,15 @@ def blank_score():
     return d
 
 
-class FileMenu:
+class FileMenu(HistorySession):
     path = None
     title = "未命名"
 
     def init_files(self, mod, shortcut):
         self.last_run = self.pending_run = None
+        self.protected = set()
         self.saved = self.snapshot()
+        self.init_versions()
         self.shortcut = shortcut
         for key, fn in (
             ("n", self.new_file),
@@ -40,20 +44,23 @@ class FileMenu:
             self.root.bind(f"<{mod}-{key}>", lambda e, f=fn: (f(), "break")[1])
 
     def snapshot(self):
+        # A/B and multi-candidate monitoring never become project settings.
+        monitor = self.previous_view or {}
         return dict(
             schema=projects.SCHEMA,
             score=self.doc,
+            trackLocks=sorted(self.protected),
             rack=self.rack,
             control=self.control,
             modern=self.modern,
             bpm=self.bpm,
-            mute=self.mute.copy(),
-            loop=self.loop,
+            mute=monitor.get("mute", self.mute).copy(),
+            loop=monitor.get("loop", self.loop),
         )
 
     @property
     def dirty(self):
-        return self.snapshot() != self.saved
+        return self.snapshot() != self.saved or self.versions.token != self.saved_revision
 
     def file_menu(self):
         menu = tk.Menu(self.root, tearoff=False)
@@ -64,7 +71,8 @@ class FileMenu:
             )
 
         action("新建空白工程", self.new_file, "N")
-        menu.add_command(label="打开示例 · First Light", command=self.open_example)
+        menu.add_command(label="打开纪录片配乐 · 潮线", command=self.open_example)
+        menu.add_command(label="配乐时间表…", command=lambda: cue_sheet.show(self))
         action("打开工程…", self.open_file, "O")
         menu.add_command(label="导入 MIDI 音符…", command=self.import_midi)
         recent = tk.Menu(menu, tearoff=False)
@@ -78,6 +86,8 @@ class FileMenu:
             recent.add_command(label="暂无最近工程", state="disabled")
         menu.add_cascade(label="最近打开", menu=recent)
         menu.add_separator()
+        menu.add_command(label="创作历史…", command=self.show_history)
+        self.recovery_menu(menu)
         action("保存工程", self.save_file, "S")
         action("另存为…", lambda: self.save_file(True), "Shift+S")
         menu.add_separator()
@@ -92,6 +102,7 @@ class FileMenu:
         )
         action("导出多轨 MIDI…", lambda: self.export("mid"), "E")
         menu.add_command(label="导出混音 WAV…", command=lambda: self.export("wav"))
+        menu.add_command(label="导出配乐试听 WAV…", command=lambda: self.export("cue"))
         menu.add_separator()
         menu.add_command(
             label="导出上次采纳的生成记录…",
@@ -108,7 +119,7 @@ class FileMenu:
             else "normal",
         )
         menu.add_command(
-            label="模型设置 · API Key…", command=lambda: cloud_panel.settings(self)
+            label="模型设置 · 本地 / API…", command=lambda: cloud_panel.settings(self)
         )
         menu.add_command(
             label="模型建议", command=self.suggest,
@@ -159,7 +170,9 @@ class FileMenu:
             target = Path(name)
         data = self.snapshot()
         try:
-            projects.save(target, data)
+            graph = self.versions.fork()
+            graph.ensure(data)
+            projects.save(target, graph.document(data))
         except (ValueError, OSError):
             messagebox.showerror(
                 "未保存", "请检查工程内容、磁盘空间或保存位置。", parent=self.root
@@ -167,6 +180,9 @@ class FileMenu:
             return False
         self.path = target
         self.title = target.stem
+        self.versions = graph
+        self.saved_revision = graph.token
+        self.recovery.retire()
         self.saved = data
         projects.remember(target)
         self.status = "工程已保存"
@@ -232,24 +248,20 @@ class FileMenu:
         done()
 
     def open_example(self):
-        from arrangement import demo
-
-        if self.may_leave():
-            self.load_project(
-                None,
-                dict(
-                    score=demo(),
-                    control=0,
-                    modern=True,
-                    bpm=108,
-                    loop=False,
-                    mute=[False] * len(ROLES),
-                ),
-            )
-            self.title = "First Light"
-            self.role = 1
-            self.status = "示例工程 · 空格试听"
-            self.fit()
+        if not self.may_leave():
+            return
+        try:
+            data = projects.read(Path(__file__).with_name("assets") / "Tide-Line.concorde")
+        except (OSError, ValueError, RequestIssue) as exc:
+            messagebox.showerror("无法打开《潮线》", str(exc), parent=self.root)
+            return
+        # Untitled copy. Saving never silently overwrites the bundled project.
+        self.load_project(None, data)
+        self.title = "潮线"
+        self.genre = "配乐"
+        self.status = "纪录片配乐 · 空格试听 · 12 秒留旁白，24 秒转场"
+        self.fit()
+        return True
 
     def new_file(self):
         if self.may_leave():
@@ -328,13 +340,19 @@ class FileMenu:
 
     def load_project(self, path, data):
         self.stop()
+        self.reset_monitor()
+        self.composer.reset()
+        self.checks = ()
         self.last_run = self.pending_run = None
         if self.panel:
             self.panel.close()
         self.rack = data.get("rack", {})
         self.doc = data["score"]
+        self.protected = set(data.get("trackLocks", ()))
         self.turns = []
         self.turn_log = {}
+        self.program_project = object()
+        self.programs = {}
         self.rack_log = {}
         self.tempo_log = {}
         self.pending_block = None
@@ -356,5 +374,7 @@ class FileMenu:
         self.message = self.history = ""
         self.status = "已打开工程" if path else "空白工程 · 输入要求生成完整编曲"
         self.saved = self.snapshot()
+        self.recovery.retire()
+        self.set_versions(dict(self.saved, history=data["history"]) if "history" in data else self.saved)
         self.c.focus_set()
         self.fit()

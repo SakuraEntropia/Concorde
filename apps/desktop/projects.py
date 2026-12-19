@@ -27,6 +27,9 @@ def integer(x, low, high):
 
 def validate(data):
     require(isinstance(data, dict) and data.get("schema") == SCHEMA)
+    protected = data.get("trackLocks", [])
+    require(isinstance(protected, list) and all(r in ROLES for r in protected))
+    require(len(set(protected)) == len(protected))
     validate_rack(data.get("rack", {}))
     require(integer(data.get("bpm"), 50, 190) and integer(data.get("control"), 0, 100))
     require(data["control"] % 20 == 0)
@@ -172,6 +175,10 @@ def validate(data):
             integer(lock["value"], 1, 127)
             and lock["value"] == notes[key][3 if field == "pitch" else 4]
         )
+    if "history" in data:
+        from version_manager import validate_graph
+
+        validate_graph(data["history"])
     return data
 
 
@@ -179,7 +186,15 @@ def read(path):
     with Path(path).open("rb") as f:
         raw = f.read(LIMIT + 1)
     require(len(raw) <= LIMIT)
-    return validate(json.loads(raw.decode("utf-8")))
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        if isinstance(data, dict) and "history" in data:
+            from version_manager import expand
+
+            expand(data)
+        return validate(data)
+    except (AttributeError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        raise ValueError("Invalid project data") from exc
 
 
 def atomic(path, data):
@@ -198,7 +213,12 @@ def atomic(path, data):
 
 
 def save(path, data):
-    atomic(path, validate(data))
+    validate(data)
+    if "history" in data:
+        from version_manager import compact
+
+        data = compact(data)
+    atomic(path, data)
 
 
 def recent_path():

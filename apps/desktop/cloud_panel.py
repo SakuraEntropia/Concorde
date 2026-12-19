@@ -5,7 +5,7 @@ import vault
 import local_midi
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
-from deepseek import Client, MODELS
+from api_provider import Client, MODELS
 from session import RequestIssue
 
 
@@ -39,6 +39,7 @@ def select_engine(desk, client, status, *, offline=False):
         desk.turns.clear()
         desk.turn_log.clear()
         desk.history = ""
+    desk.critic = False
     desk.offline = offline
     desk.cloud = client
     desk.status = status
@@ -56,7 +57,7 @@ def settings(desk, parent=None, resume=None):
     remote = desk.cloud if not desk.local_model else None
     ttk.Label(b, text="Concorde MIDI   /   本地", font=("", 16, "bold")).grid(sticky="w")
     ttk.Label(
-        b, text="本机创作、选区改写与模型建议。无需 API Key，仅供非商业研究。\n"
+        b, text="本机创作、选区改写与模型建议。无需 API Key。v2 仅供非商业研究。\n"
         + local.setup_hint(), wraplength=455,
     ).grid(sticky="w", pady=8)
     engines = ttk.Frame(b)
@@ -74,7 +75,7 @@ def settings(desk, parent=None, resume=None):
     ttk.Label(b, text="云端作曲   /   API Key", font=("", 14, "bold")).grid(sticky="w", pady=(12, 0))
     ttk.Label(
         b,
-        text="连接后改用云端。生成时发送指令、乐谱和最近对话，不发送音频、插件或工程路径。每次至多四次计费请求。",
+        text="使用自己的 DeepSeek API Key。生成时发送指令、乐谱和最近六轮采纳对话，不发送音频、插件或工程路径。每次至多四次计费请求。",
         wraplength=455,
     ).grid(sticky="w", pady=10)
     key = ttk.Entry(b, show="●", width=48, exportselection=False)
@@ -82,6 +83,9 @@ def settings(desk, parent=None, resume=None):
     model = ttk.Combobox(b, values=("快速", "专业"), state="readonly")
     model.current(MODELS.index(remote.model) if remote and remote.model in MODELS else 0)
     model.grid(sticky="ew", pady=10)
+    critic = tk.BooleanVar(w, desk.critic)
+    ttk.Checkbutton(b, text="独立音乐评论 · 单独评阅候选，最多额外计费一次",
+                    variable=critic).grid(sticky="w", pady=(0, 8))
     remember = None
     if vault.SUPPORTED:
         remember = ttk.Checkbutton(b, text="保存到 Mac 钥匙串，用于下次手动连接")
@@ -136,6 +140,7 @@ def settings(desk, parent=None, resume=None):
         desk.remembered = keep
         if client:
             select_engine(desk, client, "云端 AI 已连接")
+            desk.critic = critic.get()
         else:
             select_engine(desk, local, "已清除 Key · " + local.model)
         w.destroy()

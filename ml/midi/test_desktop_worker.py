@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 if __package__:
@@ -31,6 +32,37 @@ def exchange(*requests):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_mapped_cpu_adapter_preserves_weights_and_logits(self):
+        import torch
+        from peft import LoraConfig, get_peft_model
+        from transformers import AutoModelForCausalLM, Qwen2Config
+
+        with tempfile.TemporaryDirectory() as tmp, torch.random.fork_rng(devices=[]):
+            torch.manual_seed(14)
+            folder = Path(tmp)
+            config = Qwen2Config(vocab_size=64, hidden_size=16, intermediate_size=32,
+                                 num_hidden_layers=2, num_attention_heads=2, num_key_value_heads=1)
+            base = AutoModelForCausalLM.from_config(config, attn_implementation="sdpa")
+            base = base.to(dtype=torch.bfloat16)
+            base.save_pretrained(folder, max_shard_size="4KB", safe_serialization=True)
+            original = {p: p.read_bytes() for p in folder.iterdir()}
+            mapped = worker.mapped_base(folder)
+            for k, v in base.state_dict().items():
+                self.assertTrue(torch.equal(v, mapped.state_dict()[k]), k)
+            results = []
+            for target in (base, mapped):
+                torch.manual_seed(37)
+                model = get_peft_model(target, LoraConfig(r=2, lora_alpha=4,
+                                       target_modules=["q_proj", "v_proj"]))
+                for name, param in model.named_parameters():
+                    if "lora_" in name:
+                        param.data = torch.randn(param.shape, dtype=torch.float32) * .05
+                net = worker.merge_adapter(model, torch.bfloat16, target is mapped)
+                with torch.inference_mode():
+                    results.append(net(torch.tensor([[1, 4, 3]])).logits.clone())
+            self.assertTrue(torch.equal(*results))
+            self.assertEqual(original, {p: p.read_bytes() for p in folder.iterdir()})
+
     def test_cursor_chooses_only_legal_digits_and_delimiters(self):
         for velocity in (1, 10, 101):
             prompt_ids = [88]

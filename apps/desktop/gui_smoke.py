@@ -28,9 +28,13 @@ def smoke():
     m = Desk(root)
     assert not any(m.doc[r] for r in ROLES) and set(m.doc["harmony"]) == {"N"}
     assert not m.dirty and not m.entry.get("1.0", "end-1c") and m.title == "未命名"
-    m.open_example()
-    import cloud_panel
-    cloud_panel.select_engine(m, None, "纯规则编配", offline=True)
+    # Fixed interval exercise fixture, independent of the bundled film cue.
+    from arrangement import demo
+    m.load_project(None, dict(score=demo(), bpm=108, control=0, modern=True,
+                              loop=False, mute=[False]*6))
+    m.role = 1
+    m.fit()
+    m.cloud, m.offline = None, True
     root.update()
 
     def wait():
@@ -49,6 +53,11 @@ def smoke():
     def widget_click(button):
         root.update()
         x, y = button.winfo_width() // 2, button.winfo_height() // 2
+        # A different application's window can obscure the generated click.
+        # Keep the native hit test, raising only the smoke window while testing.
+        if root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y) is None:
+            root.attributes("-topmost", True)
+            root.update()
         assert (
             root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y)
             == button
@@ -56,6 +65,7 @@ def smoke():
         for seq in ("<Enter>", "<ButtonPress-1>", "<ButtonRelease-1>"):
             button.event_generate(seq, x=x, y=y)
             root.update()
+        root.attributes("-topmost", False)
 
     def slide(level):
         m.c.event_generate(
@@ -72,7 +82,7 @@ def smoke():
 
     try:
         for width, height in [(1020, 650), (1350, 830)]:
-            root.geometry(f"{width}x{height}")
+            root.geometry(f"{width}x{height}+0+0")
             root.update()
             slide(0)
             assert m.entry.winfo_height() > 100
@@ -146,7 +156,7 @@ def smoke():
             click(48, 83 + 2 * m.lane_height + 12)
             n = next(n for n in m.doc["keys"] if n[1] == 48)
             click(m.left + m.cell * 2.5, m.top + (m.hi - n[3] + 0.5) * m.rh)
-            assert m.sel == n[0]
+            assert m.sel == n[0], (m.sel, n, m.hi, m.lo, m.roll, m.span, m.role, m.status)
             m.undo()
             assert m.doc == initial
             click(48, 83 + m.lane_height + 12)
@@ -221,11 +231,12 @@ def smoke():
             click(264, m.divider + 23)
             click(406, m.divider + 23)
             assert m.roll.beats == 12 and m.roll.rows < original_rows, m.roll
+            assert m.role == 1
             x = m.left + m.cell * 2.5
             t = m.beat_at(x)
             n = next(v for v in m.doc["lower"] if v[1] == t)
             click(x, m.top + (m.hi - n[3] + 0.5) * m.rh)
-            assert m.sel == n[0]
+            assert m.sel == n[0], (m.sel, n, m.hi, m.lo, m.roll, m.span, m.role, m.status)
             m.c.event_generate("<ButtonPress-1>", x=m.left + 5, y=m.top - 10)
             m.c.event_generate(
                 "<B1-Motion>", x=int(m.left + 3.7 * m.cell), y=m.top - 10
@@ -328,9 +339,15 @@ def smoke():
             widget_click(m.submit)
             wait()
             assert all(m.doc[r] for r in ROLES) and not m.preview and m.dirty
+            accepted = m.versions.head
             m.undo()
-            assert not m.dirty
-            with patch("file_menu.filedialog.askopenfilename", return_value=str(dest)):
+            # The score returned to its saved state, but the new branch still needs saving.
+            assert m.snapshot() == m.saved and m.dirty
+            assert accepted in m.versions.nodes and m.versions.head != accepted
+            with (
+                patch("file_menu.messagebox.askyesnocancel", return_value=False),
+                patch("file_menu.filedialog.askopenfilename", return_value=str(dest)),
+            ):
                 click(358, 27)
             assert m.snapshot() == expected and not m.dirty
             other.write_text("bad")

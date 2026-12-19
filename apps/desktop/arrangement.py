@@ -4,6 +4,7 @@ from copy import deepcopy
 from hashlib import blake2b
 
 import dynamics
+from edit_contract import TrackIssue
 import intent as musical
 import phrase_plan
 import orchestration
@@ -124,7 +125,7 @@ def progression(genre, section, i, bar, style):
     return PROGRESSIONS[style].split()[bar % 16]
 
 
-def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
+def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False, repair_bank=None):
     intent = None
     if not legacy:
         intent = text if isinstance(text, musical.Intent) else musical.parse(
@@ -201,7 +202,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
     fingerprint = blake2b(variation_key.encode(), digest_size=16).digest()
     inverse = "倒影" in text or "invert" in text
     if inverse and "动机" in text:
-        seed = [2 * seed[0] - p for p in seed]
+        seed = [dynamics.invert_pitch(p, seed[0]) for p in seed]
     imitate = inverse or any(w in text for w in ("模仿", "复调", "卡农", "canon"))
     quiet, dance = style == 1, style == 2
 
@@ -250,7 +251,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
                 idx = j % 3
             p = seed[idx % len(seed)]
             if role == "invert":
-                p = 2 * seed[0] - p
+                p = dynamics.invert_pitch(p, seed[0])
             elif role == "develop":
                 p += (-3, 0, 2, 5)[pos % 4]
             elif role in ("answer", "build"):
@@ -301,7 +302,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
                 prev = next(
                     (n[3] for n in reversed(out["upper"]) if n[1] <= beat - 1), p
                 )
-                answer = (2 * seed[0] - prev if inverse else prev) - 7
+                answer = (dynamics.invert_pitch(prev, seed[0]) if inverse else prev) - 7
                 if classical and role in ("answer", "develop"):
                     answer = chord_tone(prev - 7, tones)
                 elif not imitate:
@@ -415,7 +416,10 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
                 add("drums", t + 3.25 + k * 0.25, 0.25, p, 59 + lift + k * 5, 3)
     if "upper" in tracks:
         phrase_plan.voice_lead(out, phrases, doc if partial else None)
-        dynamics.realize(out, phrases, text, energies, knobs, drawn, CHORDS, seed)
+        opening = ()
+        if not partial and intent and genre == "配乐" and intent.preserveFirstBars:
+            opening = [n for n in doc["upper"] if n[1] < intent.preserveFirstBars * 4]
+        dynamics.realize(out, phrases, text, energies, knobs, drawn, CHORDS, seed, opening=opening)
     if "lower" in tracks:
         melody = out["upper"] if "upper" in tracks else doc["upper"]
         for n in out["lower"]:
@@ -429,7 +433,7 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
                 )
                 n[3] = max(
                     36,
-                    min(current - 2, (2 * seed[0] - prior if inverse else prior) - 7),
+                    min(current - 2, (dynamics.invert_pitch(prior, seed[0]) if inverse else prior) - 7),
                 )
             elif n[3] >= current or (not modern and n[3] == current - 1):
                 n[3] = max(
@@ -438,6 +442,8 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
     for notes in (out[r] for r in ROLES):
         notes.sort(key=lambda n: (n[1], n[3]))
     part_writing.pulse(out, phrases, text, style, imitate)
+    if repair_bank is not None:
+        repair_bank.update({r: out[r] for r in tracks})
     orchestration.govern(out, performance, tracks, span)
     if "持续低音" in text and "bass" in tracks:
         dynamics.pedal_bass(out)
@@ -445,13 +451,37 @@ def material(doc, text, tracks=ROLES, span=None, genre=AUTO, *, legacy=False):
     return out
 
 
-def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False):
+def _repair_entries(out, bank, intent, problems, protected, locked):
+    """One bounded pass over unused material. Never change an existing event."""
+    demands = orchestration.directives("", out, intent=intent)
+    used = {n[0] for r in ROLES for n in out[r]} | locked
+    for issue in problems:
+        role = issue.target
+        if issue.kind != "require" or role not in bank or role == "upper" and intent.keepLead:
+            continue
+        mask = [max(protected, 4 * (issue.first - 1)) <= t < issue.last * 4
+                and demands.get(role, {}).get(t, True) for t in range(out["lengthQN"])]
+        for note in orchestration.materialize(bank[role], mask):
+            if note[0] in used or any(old[1] < note[1] + note[2] and note[1] < old[1] + old[2]
+                                      for old in out[role]):
+                continue
+            out[role].append(note)
+            out[role].sort(key=lambda n: (n[1], n[3]))
+            used.add(note[0])
+            break
+
+
+def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False, contract=None):
     tracks = scope(control, focus)
     if not legacy and not isinstance(text, musical.Intent):
         text = musical.parse(text, genre if not control else AUTO, partial=bool(control))
-    generated = material(doc, text, tracks, span if control else None, genre, legacy=legacy)
+    bank = {}
+    if not legacy and not control:
+        contract = contract or text.contract()
+        contract.preflight(doc)
+    generated = material(doc, text, tracks, span if control else None, genre, legacy=legacy,
+                         repair_bank=bank if contract else None)
     a, b = span if control else (0, generated["lengthQN"])
-    contract = text.contract() if not legacy and not control else None
     protected = 4 * contract.preserveFirstBars if contract else 0
     out = deepcopy(doc)
     locked = {lock["id"] for lock in doc["locks"]}
@@ -498,10 +528,13 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False
         if protected > doc["lengthQN"]:
             raise RequestIssue("保护范围超出原曲。")
         out["harmony"][:protected // 4] = doc["harmony"][:protected // 4]
+        problems = [x for x in contract.checks(doc, out) if x.problem]
+        if problems:
+            _repair_entries(out, bank, text, problems, protected, locked)
         try:
             contract.verify(doc, out)
-        except ValueError as exc:
-            raise RequestIssue("无法同时满足编配要求和保护范围。") from exc
+        except TrackIssue as exc:
+            raise exc.user_issue() from exc
     changed = [r for r in tracks if doc[r] != out[r]]
     if not changed:
         raise RequestIssue("选区已符合该编配，试试另一种风格或扩大选区。")
@@ -515,7 +548,7 @@ def arrange(doc, text, focus, span, modern, control, genre=AUTO, *, legacy=False
 
 
 def demo():
-    """Open with a playable arrangement, retaining the hand-written opening."""
+    """Fixed regression fixture for interval, lock and version-history exercises."""
     seed = project(True)
     song = material(seed, "First Light", genre="配乐", legacy=True)
     for role in ("upper", "lower"):

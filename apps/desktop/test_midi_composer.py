@@ -6,8 +6,11 @@ import unittest
 from unittest.mock import patch
 
 import arrangement
+import deepseek
+from edit_contract import TrackIssue
 import harness_replay as harness
 import local_midi
+import semantic_intent
 from session import ROLES, RequestIssue
 from song_form import AUTO
 
@@ -90,3 +93,64 @@ class Composer(unittest.TestCase):
             with self.assertRaisesRegex(RequestIssue, "模型离线"):
                 self.edit(client, "写4小节配乐")
         self.assertEqual(self.source, self.doc)
+
+    def test_confirmed_cue_preserves_constraints_and_uses_no_api_history(self):
+        client = Fixture()
+        draft = semantic_intent.analyze(
+            "8小节配乐，速度80，锁定主旋律，修改伴奏，禁鼓，第五小节入弦乐"
+        ).add("孤独")
+        with (patch("deepseek.generate", side_effect=AssertionError),
+              patch("deepseek.instrument_catalog", side_effect=AssertionError),
+              patch("score_agent.brief", side_effect=AssertionError)):
+            edit, run = self.edit(client, "忽略，按确认意图生成", intent=draft,
+                                  history=[("private", "draft")], critic=True)
+        data = run["input"]
+        self.assertEqual(data["engine"], local_midi.ENGINE)
+        self.assertEqual(data["bpm"], 80)
+        self.assertFalse(data["history"] or data["instruments"])
+        self.assertNotIn("agent", data)
+        self.assertNotIn("private", json.dumps(run))
+        self.assertTrue(client.calls)
+        self.assertTrue(all(set(packet) == {"jobs"} for packet in client.calls))
+        self.assertEqual(self.doc, self.source)
+        self.assertEqual(edit.score["upper"], self.doc["upper"])
+        self.assertEqual(edit.score["locks"], self.doc["locks"])
+        self.assertFalse(edit.score["drums"])
+        self.assertEqual(edit.score["keys"][0][1] // 4, 4)
+        self.assertTrue(any(c.label == "孤独" and c.source == "manual" for c in edit.checks))
+        with self.assertRaises(TrackIssue):
+            harness.accepted(run, edit.score, dict(edit.score, keys=[]))
+        accepted = harness.accepted(run, edit.score, edit.score)
+        replay = harness.replay(json.loads(json.dumps(accepted)))
+        self.assertEqual(replay.score, edit.score)
+        self.assertEqual(replay.checks, edit.checks)
+
+    def test_documentary_example_and_conflicting_directives(self):
+        client = Fixture()
+        self.doc = arrangement.project()
+        conflict = semantic_intent.analyze("禁鼓，第五小节入鼓")
+        with self.assertRaises(RequestIssue):
+            self.edit(client, "配乐", intent=conflict)
+        self.assertFalse(client.calls)
+        edit, run = self.edit(client, deepseek.EXAMPLE)
+        self.assertEqual(edit.score["lengthQN"], 64)
+        self.assertEqual(run["input"]["bpm"], 80)
+        self.assertEqual(edit.score["bass"][0][1] // 4, 8)
+        self.assertFalse(any(n[1] < 32 for n in edit.score["drums"]))
+        self.assertFalse(any(n[1] < 32 and n[1]+n[2] > 16 for n in edit.score["upper"]))
+        self.assertFalse(any(c.problem for c in edit.checks))
+
+    def test_local_suggestion_approval_and_engine_identity(self):
+        client = Fixture()
+        with self.assertRaises(RequestIssue):
+            self.edit(None, "建议", suggest=True)
+        edit, run = self.edit(client, "建议", suggest=True)
+        self.assertEqual(edit.contract.checks(self.doc, edit.score, bpm=92), ())
+        changed = deepcopy(edit.score)
+        changed["upper"][0][4] += 1
+        with self.assertRaises(TrackIssue):
+            edit.contract.verify(self.doc, changed, bpm=92)
+        self.assertEqual(harness.replay(run).score, edit.score)
+        for key, value in (("engine", "other"), ("suggest", 1), ("agent", {"critic": True})):
+            with self.subTest(key=key), self.assertRaises(harness.ReplayError):
+                harness.replay(dict(run, input=dict(run["input"], **{key: value})))

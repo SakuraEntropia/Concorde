@@ -13,7 +13,7 @@ DIM = "#94a2b7"
 
 class CurveLane:
     def lane(self, s, width):
-        self.txt(s + 18, 180, "这次怎么写？", "#edf0f6", 14, True)
+        self.txt(s + 18, 180, "配乐走向", "#edf0f6", 14, True)
         self.button(
             s + width - 170, 168, 72, 23, "换一版", self.another, "#292f38", MINT, 11
         )

@@ -1,12 +1,10 @@
-"""Concorde desktop workstation. The local MIDI worker starts on first use."""
+"""Concorde desktop workstation. Film scoring, local MIDI and optional user-provided API."""
 
 import sys
-import threading
-from queue import SimpleQueue
 import deepseek
 import local_midi
 import cloud_panel
-import time
+import composer
 import tempfile
 import tkinter as tk
 from tkinter import filedialog, ttk
@@ -14,9 +12,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from copy import deepcopy
 import curve_editor
+import cue_sheet
+import scene_suggestions
 import onboarding
 import automation
 import audio
+import documentary_audio
+import preview_panel
+import candidate_panel
+from candidate_session import CandidateSession
 from app_icon import set_icon
 from orchestration import regions
 from form_view import show_form
@@ -26,12 +30,10 @@ import mixing
 from plugin_panel import RackWindow
 from song_form import AUTO, GENRES, ideas_for
 from session import ROLES as NAMES, RequestIssue
-from arrangement import demo, LABELS as TRACKS, scope
+from agent_session import AgentSession
+from arrangement import LABELS as TRACKS, scope
 from file_menu import FileMenu, blank_score
-import harness_replay
-import scene_suggestions
 from viewport import Roll, clamp
-from performance import PPQ
 
 BG = "#131417"
 PANEL = "#1b1d21"
@@ -56,10 +58,10 @@ def pitch(p):
 from piano import Piano
 
 
-class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
+class Desk(AgentSession, CandidateSession, Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
     def __init__(self, root):
         self.root = root
-        root.title("Concorde 0.8.2   /   未命名")
+        root.title("Concorde   /   电影配乐   /   未命名")
         root.geometry(
             f"{min(1350, root.winfo_screenwidth() - 64)}x{min(830, root.winfo_screenheight() - 100)}"
         )
@@ -84,7 +86,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.sel = None
         self.past = []
         self.redos = []
+        self.program_project = object()
+        self.programs = {}
         self.status = "就绪"
+        self.checks = ()
         self.message = ""
         self.inline = False
         self.modern = True
@@ -129,6 +134,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             style.map(
                 key + ".TButton", background=[("pressed", hover), ("active", hover)]
             )
+        style.configure("Compact.Drop.TButton", padding=0, font=(FONT, -12, "bold"))
         self.keep = ttk.Button(
             root, text="采纳改稿", style="Keep.TButton", command=self.accept
         )
@@ -138,22 +144,21 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         for widget in [self.keep, self.drop]:
             widget.bind("<Return>", lambda e: (e.widget.invoke(), "break")[1])
         self.closed = False
-        self.cloud = local_midi.Client()
-        self.status = self.cloud.model + " · 本地推理"
-        if not self.cloud.ready():
-            self.status = "本地模型待配置 · 点击「本地 " + self.cloud.version + "」查看安装方法"
-            self.message = self.cloud.setup_hint()
+        self.cloud = local_midi.Client(version="v3")
+        self.status = self.cloud.model if self.cloud.ready() else "本地模型待配置 · 可先打开《潮线》试听"
+        self.pending_suggestion = False
         self.offline = False
         self.remembered = False
+        self.critic = False
         self.turns = []
         self.turn_log = {}
         self.rack_log = {}
         self.tempo_log = {}
         self.pending_block = None
-        self.pending_suggestion = False
         self.pending_intent = None
         self.selected_suggestions = set()
         self.marker_page = 0
+        self.panel_scene = None
         self.cancel_cloud = None
         self.history = ""
         self.entry = tk.Text(
@@ -172,11 +177,11 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         )
         self.submit = ttk.Button(root, style="Keep.TButton", command=self.send)
         self.suggestion = ttk.Button(
-            root, text="模型建议", style="Drop.TButton", command=self.suggest
+            root, text="模型建议", style="Compact.Drop.TButton", command=self.suggest
         )
-        self.seed_button = ttk.Button(root, text="试写动机", command=self.load_motif)
+        self.seed_button = ttk.Button(root, text="试写动机", style="Drop.TButton", command=self.load_motif)
         self.example_button = ttk.Button(
-            root, text="填入示例", command=self.fill_example
+            root, text="填入示例", style="Drop.TButton", command=self.fill_example
         )
         self.transcript = tk.Text(
             root,
@@ -199,6 +204,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.scroll_input = ttk.Scrollbar(root, command=self.entry.yview)
         self.entry.configure(yscrollcommand=self.scroll_input.set)
         self.rendered_turns = ()
+        self.composer = composer.Composer(self)
 
         def text_undo(redo=False):
             try:
@@ -211,8 +217,17 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.entry.bind(f"<{modifier}-z>", lambda _: text_undo())
         self.entry.bind(f"<{modifier}-Shift-Z>", lambda _: text_undo(True))
         self.entry.bind(f"<{modifier}-y>", lambda _: text_undo(True))
-        self.entry.bind(f"<{modifier}-Return>", lambda _: (self.send(), "break")[1])
-        self.entry.bind("<Return>", lambda e: (self.send(), "break")[1])
+
+        def enter(event):
+            if self.composer.visible:
+                self.composer.analyze()
+            else:
+                self.send()
+            return "break"
+
+        self.entry.bind(f"<{modifier}-Return>", enter)
+        self.entry.bind("<Return>", enter)
+        self.entry.bind("<Tab>", lambda e: (e.widget.tk_focusNext().focus_set(), "break")[1])
         self.entry.bind(
             "<Shift-Return>",
             lambda e: (self.entry.insert("insert", chr(10)), "break")[1],
@@ -223,11 +238,11 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         c.bind("<ButtonRelease-1>", self.release)
         c.bind("<Motion>", self.hover)
         for seq in ("<Button-2>", "<Button-3>", "<Control-Button-1>"):
-            c.bind(seq, self.erase_event)
+            c.bind(seq, self.selection_menu)
         for seq in ("<BackSpace>", "<Delete>"):
             c.bind(seq, lambda e: self.erase_event())
+        c.bind("<Shift-F10>", self.selection_menu)
         root.bind("<Escape>", lambda e: self.cancel())
-        self.panel_scene = None
         root.bind("<F8>", self.open_scene)
         c.bind("<MouseWheel>", self.wheel)
         c.bind("<Shift-MouseWheel>", lambda e: self.wheel(e, "pan"))
@@ -245,12 +260,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         for key, ticks in (("Left", -1), ("Right", 1)):
             c.bind(f"<{key}>", lambda e, d=ticks: self.nudge_note(d))
             c.bind(f"<Shift-{key}>", lambda e, d=ticks: self.nudge_note(d, stretch=True))
-        root.bind("<space>", lambda e: self.play() if e.widget != self.entry else None)
+        root.bind("<space>", lambda e: self.play() if e.widget in (root, c) else None)
         root.bind(
-            "<Up>", lambda e: self.transpose(1) if e.widget != self.entry else None
+            "<Up>", lambda e: self.transpose(1) if e.widget in (root, c) else None
         )
         root.bind(
-            "<Down>", lambda e: self.transpose(-1) if e.widget != self.entry else None
+            "<Down>", lambda e: self.transpose(-1) if e.widget in (root, c) else None
         )
         for key, fn in [
             ("k", self.focus),
@@ -264,6 +279,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 "<" + ("Command" if MAC else "Control") + "-" + key + ">",
                 lambda e, f=fn: f(),
             )
+        self.init_preview()
+        self.init_candidates()
         self.init_files(mod, MOD)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
@@ -275,13 +292,17 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.status = "请先处理当前改稿并回到整曲，再打开卡点配乐"
             self.draw()
             return
+        if self.composer.visible or self.composer.locked:
+            self.status = "请先处理意图草稿和锁定要求，再打开卡点配乐"
+            self.draw()
+            return
         if self.panel_scene is None:
             self.panel_scene = SceneWindow(self)
         self.panel_scene.show()
 
     @property
     def local_model(self):
-        return getattr(self.cloud, "local_midi", False)
+        return getattr(self.cloud, "local_midi", False) is True
 
     def close(self):
         if self.export_job:
@@ -290,9 +311,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             return
         if not self.may_leave():
             return
+        self.composer.listener.close()
         if hasattr(self, "audition"):
             self.audition.stop()
         self.closed = True
+        self.recovery.retire()
+        self.recovery.close()
         if self.local_model:
             self.cloud.close()
         self.cloud = None
@@ -300,7 +324,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.stop()
         self.host_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.cache.clear()
+        self.clip_pool.shutdown(wait=True, cancel_futures=True)
         self.render_pool.shutdown(wait=True, cancel_futures=True)
+        self.cache.shutdown()
         self.tmp.cleanup()
         self.root.destroy()
 
@@ -318,8 +345,13 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         return self.preview if self.preview and not self.before else self.doc
 
     def active_bpm(self):
-        if self.preview and not self.before and self.pending_run:
-            return self.pending_run["input"]["intent"]["bpm"] or self.bpm
+        return self.take_bpm(self.before)
+
+    def take_bpm(self, original):
+        if self.manager and not original:
+            return self.manager.base.intent.bpm
+        if self.preview and not original and self.pending_run:
+            return self.pending_run["input"]["bpm"]
         return self.bpm
 
     def rect(self, x, y, w, h, color, stroke="", r=0):
@@ -385,9 +417,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.sidebar = P = min(460, max(305, min(W - 710, round(W * 0.32))))
         self.split = S = W - P
         self.slider_width = P - 48
-        half = (P - 44) / 2
         self.left = L = 145
-        self.w = w = (S - L) / self.active()["lengthQN"]
+        self.w = w = (S - L) / self.roll.length
         self.height = H
         active = self.active()
         role = NAMES[self.role]
@@ -397,7 +428,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         c.create_image(29, 27, image=self.logo)
         self.txt(55, 26, "Concorde", INK, 17, True)
         mark = " ●" if self.dirty else ""
-        self.root.title(f"Concorde 0.8.2   /   {self.title}{mark}")
+        self.root.title(f"Concorde   /   电影配乐   /   {self.title}{mark}")
         self.button(145, 12, 66, 30, "文件 ▾", self.file_menu)
         self.button(
             216, 12, 52, 30, "保存", self.save_file, UP, MINT if self.dirty else INK
@@ -422,14 +453,15 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             12,
             55,
             30,
-            "循环" if not self.control else "LOOP",
+            "整曲循环",
             self.toggle_loop,
             UP,
-            MINT if self.loop else MUTED,
+            MINT if self.loop and not self.range_mode else MUTED,
             10,
         )
         self.rect(x + 198, 10, 193, 34, BG, r=5)
-        self.clock = self.txt(x + 209, 27, self.position(), INK, 13, True, mono=True)
+        self.clock = self.txt(x + 209, 20, self.position(), INK, 12, True, mono=True)
+        self.elapsed = self.txt(x + 209, 34, "", MUTED, 10, mono=True)
         self.button(x + 279, 15, 20, 24, "−", lambda: self.tempo(-4), BG, MUTED)
         self.txt(x + 301, 27, str(self.active_bpm()) + " BPM", MINT, 11, True, mono=True)
         self.button(x + 369, 15, 20, 24, "+", lambda: self.tempo(4), BG, MUTED)
@@ -449,18 +481,21 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.button(W - 149, 13, 62, 28, "MIDI ↓", lambda: self.export("mid"))
         self.button(W - 81, 13, 62, 28, "WAV ↓", lambda: self.export("wav"))
         self.rect(0, 55, S, 28, PANEL)
-        self.txt(10, 69, "音轨" if not self.control else "TRACKS", MUTED, 11, True)
+        self.button(6, 58, 58, 21, "时间表", lambda: cue_sheet.show(self), DARK[1], MINT, 11)
         self.button(68, 58, 72, 21, "插件  +", self.plugins, UP, MINT, 11)
         for i, part in enumerate(active["sections"]):
             x = L + part["startQN"] * w
             width = (part["endQN"] - part["startQN"]) * w
             name = part["name"]
-            if width > len(name) * 12 + 40:
+            if width > len(name) * 12 + 74:
+                name = cue_sheet.timestamp(part["startQN"], self.active_bpm()) + "  " + name
+            elif width > len(name) * 12 + 40:
                 name = f"{part['startQN'] // 4 + 1:02}  {name}"
             if len(name) * 11 > width - 6:
                 name = name[: max(1, int((width - 8) / 11))] if width >= 20 else ""
-            self.txt(x + 4, 62, name, INK, 11, True)
+            self.txt(x + 4, 63, name, INK, 11, True)
             self.rect(x, 55, 1, self.divider - 55, EDGE)
+            self.rect(x + 1, 55, max(1, width - 2), 2, MINT if i % 2 == 0 else COLORS[4])
         # Keep time on its own baseline, thinning ticks for longer arrangements.
         bpm = self.active_bpm()
         stride = 4
@@ -470,6 +505,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             if (active["lengthQN"] - beat) * w >= 32:
                 minutes, seconds = divmod(round(beat * 60 / bpm), 60)
                 self.txt(L + 4 + beat * w, 75, f"{minutes:02}:{seconds:02}", MUTED, 9, mono=True)
+        flags = self.audition_mutes()
+        solos = self.diff.roles if self.only_changes else self.solo
+        rack = self.active_rack()
         for j, r in enumerate(NAMES):
             h = self.lane_height
             y = 83 + j * h
@@ -481,17 +519,17 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             label = (
                 TRACKS[j]
                 if self.control
-                else ("主旋律", "第二轨", "和弦", "低音", "拨弦", "鼓点")[j]
+                else ("主旋律", "副声部", "和弦", "低音", "拨弦", "鼓点")[j]
             )
-            number = orchestra.selected(self.active_rack(), r)
+            number = orchestra.selected(rack, r)
             if number is not None:
                 label = orchestra.NAMES.get(number, f"GM {number+1}")[:4]
             self.txt(32, y + h / 2, label, INK, 10 if len(label) > 3 else 12, True)
-            loaded = self.rack.get(r, {})
+            loaded = rack.get(r, {})
             self.button(
-                78,
+                75,
                 y + h / 2 - 9,
-                25,
+                20,
                 18,
                 "♫" if loaded else "+",
                 lambda j=j: self.plugins(j),
@@ -500,15 +538,19 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 12,
             )
             self.button(
-                108,
+                98,
                 y + h / 2 - 9,
-                25,
+                20,
                 18,
                 "M",
                 lambda i=j: self.muting(i),
                 col if self.mute[j] else EDGE,
                 BG if self.mute[j] else INK,
                 10,
+            )
+            self.button(
+                121, y + h / 2 - 9, 20, 18, "S", lambda i=j: self.solo_track(i),
+                "#ffda78" if r in solos else EDGE, BG if r in solos else INK, 10,
             )
             for start, end in regions(ns):
                 x = L + w * start
@@ -517,32 +559,59 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                     y + 3,
                     max(1, w * (end - start)),
                     h - 6,
-                    DARK[j] if not self.mute[j] else UP,
+                    DARK[j] if not flags[j] else UP,
                     col if j == self.role else "",
                     2,
                 )
             for k in range(4, active["lengthQN"], 4):
                 self.rect(L + w * k, y + 3, 1, h - 6, "#272931")
-            high = max((n[3] for n in ns), default=0)
-            lo = min((n[3] for n in ns), default=0)
-            for n in ns:
-                self.rect(
-                    L + n[1] * w + 1,
-                    y + h - 7 - (h - 12) * (n[3] - lo) / max(1, high - lo),
-                    max(1, n[2] * w - 1),
-                    2,
-                    col if not self.mute[j] else MUTED,
-                )
+            if self.preview and self.show_marks:
+                preview_panel.overview(self, r, ns, y, h)
+            else:
+                high = max((n[3] for n in ns), default=0)
+                lo = min((n[3] for n in ns), default=0)
+                for n in ns:
+                    self.rect(
+                        L + n[1] * w + 1,
+                        y + h - 7 - (h - 12) * (n[3] - lo) / max(1, high - lo),
+                        max(1, n[2] * w - 1),
+                        2,
+                        col if not flags[j] else MUTED,
+                    )
             self.rect(0, y + h - 1, S, 1, EDGE)
         self.draw_automation()
         self.draw_roll(active, role, color, W, H)
+        if self.pending_intent and (
+            self.entry.get("1.0", "end-1c") != self.pending_intent.raw_text
+            or self.pending_block or self.control or self.composer.visible
+        ):
+            self.pending_intent = None
+            self.selected_suggestions.clear()
+        if not self.composer.layout(S, P, H):
+            self.draw_composer(W, H, S, P, role)
+        self.draw_footer(W, H, S, L, active)
+
+    def draw_composer(self, W, H, S, P, role):
+        c = self.c
+        half = (P - 44) / 2
         a, b = self.span
-        top, bot = self.top, self.bottom
         self.rect(S, 55, P, H - 79, PANEL)
         self.rect(S, 55, 1, H - 79, EDGE)
+        if self.preview or self.pending_intent:
+            for widget in (self.seed_button, self.example_button, self.suggestion, self.transcript,
+                           self.scroll_chat, self.entry, self.submit, self.scroll_input):
+                widget.place_forget()
+            if self.pending_intent and not self.preview:
+                self.keep.place_forget()
+                self.drop.place_forget()
+                self.draw_intent_card(S + 18, P - 36, H)
+                return
+            panel = candidate_panel if self.manager else preview_panel
+            panel.draw_panel(self, COLORS)
+            return
         self.txt(S + 18, 79, "✦", MINT, 19)
         self.txt(
-            S + 43, 78, "一起写歌" if not self.control else "Composer", INK, 15, True
+            S + 43, 78, "配乐 Agent" if not self.control else "选区配乐", INK, 15, True
         )
         if not self.control:
             self.button(
@@ -579,7 +648,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             (
                 f"我来决定  {self.control}%"
                 if self.control
-                else (self.cloud.model if self.local_model else "纯规则编配" if self.offline else "AI 作曲")
+                else (self.cloud.model if self.local_model else "纯规则编配" if self.offline else "云端配乐")
             ),
             INK,
             12,
@@ -602,217 +671,132 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             )
         for widget in (self.seed_button, self.example_button, self.suggestion):
             widget.place_forget()
-        if self.pending_intent and self.entry.get("1.0", "end-1c") != self.pending_intent.raw_text:
-            # A project change can clear the entry while the confirmation is open.
-            self.pending_intent = None
-            self.selected_suggestions.clear()
-        if not self.turns or self.preview or self.offline or self.pending_intent:
+        if not self.turns or self.offline:
             self.transcript.place_forget()
             self.scroll_chat.place_forget()
         if not self.turns and self.rendered_turns:
             self.update_transcript()
-        if self.preview or self.busy or self.pending_intent:
+        if self.busy:
             self.submit.place_forget()
             self.scroll_input.place_forget()
-        if self.preview:
-            resized = self.preview["lengthQN"] != self.doc["lengthQN"]
-            if resized:
-                heading = "模型建议" if self.pending_suggestion else "整曲改稿"
-                heading += "  ·  时长改变，整曲采纳"
-            else:
-                heading = "模型建议  ·  试听后采纳" if self.pending_suggestion else "逐轨采纳  ·  点击切换原版 / 改稿"
-            self.txt(S + 18, 185, heading, INK, 13, True)
-            self.txt(S + 18, 208, self.message, MUTED, 11, anchor="nw", width=P - 36)
-            for j, r in enumerate(NAMES):
-                y = 245 + j * 31
-                changed = self.proposal[r] != self.doc[r]
-                chosen = self.preview[r] != self.doc[r]
-                label = TRACKS[j]
-                if changed:
-                    old = set(map(tuple, self.doc[r]))
-                    new = set(map(tuple, self.proposal[r]))
-                    label += f"   ·   {max(len(new - old), len(old - new))} 音"
-                self.button(
-                    S + 18,
-                    y,
-                    half,
-                    26,
-                    label,
-                    lambda j=j: self.select_track(j),
-                    DARK[j] if self.role == j else UP,
-                    COLORS[j],
-                )
-                if changed and not resized:
-                    self.button(
-                        S + 26 + half,
-                        y,
-                        half,
-                        26,
-                        "✓  采用改稿" if chosen else "保留原版",
-                        lambda r=r: self.toggle_part(r),
-                        DARK[1] if chosen else UP,
-                        MINT if chosen else INK,
-                        11,
-                    )
-                else:
-                    self.txt(
-                        S + 26 + half * 1.5,
-                        y + 13,
-                        "随整曲采纳" if changed else "未改动",
-                        MUTED,
-                        11,
-                        False,
-                        "center",
-                    )
+        self.draw_chat(W, H, S, P, role, a, b, half)
+
+    def draw_chat(self, W, H, S, P, role, a, b, half):
+        self.keep.place_forget()
+        self.drop.place_forget()
+        if self.turns and not self.offline:
+            self.lane(S, P)
+            by = max(378, int(H * 0.56))
+            self.update_transcript()
+            self.transcript.place(x=S + 16, y=248, width=P - 50, height=by - 291)
+            self.scroll_chat.place(x=W - 28, y=248, width=14, height=by - 291)
             self.txt(
                 S + 18,
-                H - 204,
-                "当前试听  ·  " + ("A 原版" if self.before else "B 改稿"),
+                by - 23,
+                (
+                    "整曲   ·   " + MOD + "K 改写   ·   " + MOD + "J 看代码"
+                    if not self.control and not self.pending_block
+                    else f"{TRACKS[self.role]} · 第 {self.span[0]+1:g}–{self.span[1]:g} 拍"
+                ),
+                MUTED,
+                11,
+            )
+            if self.span != (0, self.doc["lengthQN"]):
+                self.button(
+                    W - 88, by - 36, 70, 24, "选择整曲", self.all, UP, MINT, 11
+                )
+        elif not self.control and not any(self.doc[r] for r in NAMES):
+            self.lane(S, P)
+            self.txt(S + 18, 265, "这场戏怎么配？", INK, 16, True)
+            self.button(W - 144, 251, 126, 28, "纪录片  /  潮线", self.open_example, DARK[1], MINT, 12)
+            self.seed_button.place(x=S + 18, y=289, width=half, height=32)
+            self.example_button.place(x=S + 26 + half, y=289, width=half, height=32)
+            by = 332
+        elif not self.control:
+            self.lane(S, P)
+            ideas = ideas_for(self.genre)
+            for i, (label, prompt) in enumerate(ideas):
+                self.button(
+                    S + 18 + (i % 2) * (half + 8),
+                    250 + (i // 2) * 43,
+                    half,
+                    35,
+                    label,
+                    lambda t=prompt: self.prompt(t),
+                    UP,
+                    INK,
+                    13,
+                )
+            by = 345
+        else:
+            names = scope(self.control, role)
+            self.txt(
+                S + 18, 185, f"可修改 {len(names)} 轨  ·  试听后采纳", INK, 15, True
+            )
+            self.txt(
+                S + 18,
+                210,
+                "、".join(TRACKS[i] for i, r in enumerate(NAMES) if r in names),
+                MINT,
+                11,
+            )
+            self.txt(
+                S + 18,
+                235,
+                f"{TRACKS[self.role]}  /  第 {a + 1}–{b} 拍  ·  框选标尺调整",
                 MUTED,
                 12,
             )
-            for j, (title, original) in enumerate(
-                [("A  原版", True), ("B  改稿", False)]
-            ):
-                on = self.before == original
+            presets = [
+                "远景 · 电影编配，拉长尾音",
+                "对白 · 抒情钢琴编配",
+                "追逐 · 电子编配，加强低音脉动",
+                "片尾 · 流行编配，逐渐减弱",
+            ]
+            if self.control == 100:
+                presets = (
+                    ["只在转折处进入", "改用长音铺底", "保留节奏，降低音区"]
+                    if self.role == 1
+                    else ["生成电影编配", "生成电子编配", "上移 2 半音"]
+                ) + ["将当前声部逆行"]
+            if self.offline and self.control == 100 and self.role == 1:
+                presets = ["上移 2 半音", "倒影", "下移 2 半音", "将当前声部逆行"]
+            for i, title in enumerate(presets):
                 self.button(
-                    S + 18 + (half + 8) * j,
-                    H - 181,
-                    half,
-                    32,
+                    S + 18,
+                    253 + i * 30,
+                    P - 36,
+                    26,
                     title,
-                    lambda original=original: self.compare(original),
-                    DARK[1] if on else UP,
-                    MINT if on else INK,
+                    lambda t=title: self.prompt(t),
+                    UP,
+                    INK,
+                    12,
                 )
-            self.drop.place(x=S + 18, y=H - 128, width=half, height=38)
-            self.keep.place(x=S + 26 + half, y=H - 128, width=half, height=38)
-            self.drop.lift()
-            self.keep.lift()
+            by = 381
+        if self.message and (not self.turns or self.message != self.turns[-1][1]):
             self.txt(
-                S + 18, H - 63, "Esc 放弃    ·    " + MOD + "↵ 采纳 B 版", MUTED, 11
+                S + 18,
+                by,
+                self.message,
+                RED if self.status == "原稿已保留" else MINT,
+                13,
+                anchor="nw",
+                width=P - 36,
             )
-        elif self.pending_intent:
-            self.keep.place_forget()
-            self.drop.place_forget()
-            self.draw_intent_card(S + 18, P - 36, H)
-        else:
-            self.keep.place_forget()
-            self.drop.place_forget()
-            if self.turns and not self.offline:
-                self.lane(S, P)
-                by = max(378, int(H * 0.56))
-                self.update_transcript()
-                self.transcript.place(x=S + 16, y=248, width=P - 50, height=by - 291)
-                self.scroll_chat.place(x=W - 28, y=248, width=14, height=by - 291)
-                self.txt(
-                    S + 18,
-                    by - 23,
-                    (
-                        "整曲   ·   " + MOD + "K 改写   ·   " + MOD + "J 看代码"
-                        if not self.control and not self.pending_block
-                        else f"{TRACKS[self.role]} · 第 {self.span[0]+1:g}–{self.span[1]:g} 拍"
-                    ),
-                    MUTED,
-                    11,
-                )
-                if self.span != (0, self.doc["lengthQN"]):
-                    self.button(
-                        W - 88, by - 36, 70, 24, "选择整曲", self.all, UP, MINT, 11
-                    )
-            elif not self.control and not any(self.doc[r] for r in NAMES):
-                self.lane(S, P)
-                self.txt(S + 18, 266, "你想要什么样的音乐？", INK, 17, True)
-                self.seed_button.place(x=S + 18, y=289, width=half, height=32)
-                self.example_button.place(x=S + 26 + half, y=289, width=half, height=32)
-                by = 332
-            elif not self.control:
-                self.lane(S, P)
-                ideas = ideas_for(self.genre)
-                for i, (label, prompt) in enumerate(ideas):
-                    self.button(
-                        S + 18 + (i % 2) * (half + 8),
-                        250 + (i // 2) * 43,
-                        half,
-                        35,
-                        label,
-                        lambda t=prompt: self.prompt(t),
-                        UP,
-                        INK,
-                        13,
-                    )
-                by = 345
-            else:
-                names = scope(self.control, role)
-                self.txt(
-                    S + 18, 185, f"可修改 {len(names)} 轨  ·  试听后采纳", INK, 15, True
-                )
-                self.txt(
-                    S + 18,
-                    210,
-                    "、".join(TRACKS[i] for i, r in enumerate(NAMES) if r in names),
-                    MINT,
-                    11,
-                )
-                self.txt(
-                    S + 18,
-                    235,
-                    f"{TRACKS[self.role]}  /  第 {a + 1}–{b} 拍  ·  框选标尺调整",
-                    MUTED,
-                    12,
-                )
-                presets = [
-                    "配乐，拉长尾音后留白",
-                    "抒情钢琴编配",
-                    "电子舞曲编配",
-                    "轻快流行编配",
-                ]
-                if self.control == 100:
-                    presets = (
-                        ["只在转折处进入", "改用长音铺底", "保留节奏，降低音区"]
-                        if self.role == 1
-                        else ["生成电影编配", "生成电子编配", "上移 2 半音"]
-                    ) + ["将当前声部逆行"]
-                if self.offline and self.control == 100 and self.role == 1:
-                    presets = ["上移 2 半音", "倒影", "下移 2 半音", "将当前声部逆行"]
-                for i, title in enumerate(presets):
-                    self.button(
-                        S + 18,
-                        253 + i * 30,
-                        P - 36,
-                        26,
-                        title,
-                        lambda t=title: self.prompt(t),
-                        UP,
-                        INK,
-                        12,
-                    )
-                by = 381
-            if self.message and (not self.turns or self.message != self.turns[-1][1]):
-                self.txt(
-                    S + 18,
-                    by,
-                    self.message,
-                    RED if self.status == "原稿已保留" else MINT,
-                    13,
-                    anchor="nw",
-                    width=P - 36,
-                )
-            if not self.message and not self.busy:
-                self.txt(S + 18, by + 18, "回车发送    Shift + 回车换行", MUTED, 11)
-            if self.history and H > 748 and not self.turns:
-                self.txt(
-                    S + 18,
-                    by + 49,
-                    "你  ·  " + self.history.replace(chr(10), " ")[:38],
-                    MUTED,
-                    12,
-                    anchor="nw",
-                    width=P - 36,
-                )
-        if self.preview or self.pending_intent:
-            self.entry.place_forget()
-        elif self.busy:
+        if not self.message and not self.busy:
+            self.txt(S + 18, by + 18, "回车发送    Shift + 回车换行", MUTED, 11)
+        if self.history and H > 748 and not self.turns:
+            self.txt(
+                S + 18,
+                by + 49,
+                "你  ·  " + self.history.replace(chr(10), " ")[:38],
+                MUTED,
+                12,
+                anchor="nw",
+                width=P - 36,
+            )
+        if self.busy:
             self.entry.place_forget()
             self.button(S + 18, H - 103, P - 36, 35, "取消生成   Esc", self.cancel)
         else:
@@ -821,12 +805,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 y += 53
                 boxh -= 53
             self.rect(x, y, boxw, boxh, UP, MINT if self.inline else "#484e57", 10)
-            # Reserve a separate row, leaving all three existing send controls in place.
-            pad = 24
-            self.button(
-                x + boxw - (164 if self.pending_block else 87), y + 5, 76, 24,
-                "拆解建议", self.open_intent_card, DARK[1], MINT, 12,
-            )
+            whole = not self.control and not self.pending_block
+            pad = 24 if self.pending_block or whole else 0
+            if whole:
+                self.txt(x + 13, y + 17, "音乐要求", MUTED, 11, True)
+                self.button(x + boxw - 87, y + 5, 76, 24, "拆解建议",
+                            self.open_intent_card, DARK[1], MINT, 12)
             if self.pending_block:
                 count = len(self.pending_block[0])
                 self.txt(
@@ -844,29 +828,31 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.button(
                     x + boxw - 85, y + 5, 76, 24, "回到整曲", self.all, UP, MINT, 11
                 )
-            else:
-                self.txt(x + 13, y + 17, "音乐要求", MUTED, 11, True)
             self.entry.place(
+                in_=self.root, relwidth=0,
                 x=x + 13, y=y + 14 + pad, width=boxw - 40, height=boxh - 76 - pad
             )
             self.scroll_input.place(
+                in_=self.root, relx=0,
                 x=x + boxw - 22, y=y + 14 + pad, width=14, height=boxh - 76 - pad
             )
-            button_width = (boxw - 30) // 3 if self.local_model else 100
-            model_label = "模型设置"
             if self.local_model:
-                model_label = "● 本地 " + self.cloud.version
-                self.suggestion.place(
-                    x=x + 15 + button_width, y=y + boxh - 48, width=button_width, height=35
-                )
-            elif self.cloud:
-                model_label = "● 快速" if self.cloud.model == deepseek.MODELS[0] else "● 专业"
+                # Keep all four actions reachable at minimum window width.
+                gap = 5
+                slots = 4 if whole else 3
+                bw = (boxw - 16 - (slots - 1)*gap) // slots
+                self.suggestion.place(x=x+8+bw+gap, y=y+boxh-48, width=bw, height=35)
             self.button(
                 x + 8,
                 y + boxh - 46,
-                button_width,
+                bw if self.local_model else 80 if whole else 122,
                 32,
-                model_label,
+                (
+                    "本地 " + self.cloud.version if self.local_model else
+                    ("●  快速" if self.cloud.model == deepseek.MODELS[0] else "●  专业")
+                    if self.cloud
+                    else "模型设置"
+                ),
                 lambda: cloud_panel.settings(self),
                 UP,
                 MINT,
@@ -875,12 +861,25 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             label = (
                 ("改选区" if self.pending_block[0] else "写入选区")
                 if self.pending_block
-                else ("改写" if self.control else "发送整曲")
+                else ("改写" if self.control else "直接生成")
             )
-            self.submit.configure(text=label + "  ↑")
-            self.submit.place(
-                x=x + boxw - button_width - 8, y=y + boxh - 48, width=button_width, height=35
-            )
+            if whole:
+                draft = self.composer
+                title = "查看锁定" if draft.locked else ("查看草稿" if draft.doc else "分析意图")
+                draft.open_button.configure(text=title)
+                if self.local_model:
+                    draft.open_button.place(x=x+8+2*(bw+gap), y=y+boxh-48, width=bw, height=35)
+                else:
+                    draft.open_button.place(x=x+92, y=y+boxh-48, width=boxw-208, height=35)
+            if self.local_model:
+                self.submit.configure(text="生成" if whole else label)
+                self.submit.place(x=x+8+(slots-1)*(bw+gap), y=y+boxh-48, width=bw, height=35)
+            else:
+                self.submit.configure(text=label + "  ↑")
+                self.submit.place(x=x+boxw-112, y=y+boxh-48, width=100, height=35)
+
+    def draw_footer(self, W, H, S, L, active):
+        c, bot = self.c, self.bottom
         self.rect(0, H - 24, W, 24, "#202328")
         self.txt(12, H - 12, "●   " + self.status, MINT, 11)
         self.txt(
@@ -890,7 +889,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 f"{active['genre']}  ·  {active['lengthQN'] // 4} 小节     空格 播放 / 暂停"
                 if not self.control
                 else f"{active['genre']}   /   {active['lengthQN'] // 4} BARS   /   "
-                + ("MIDI " + self.cloud.version if self.local_model else "LOCAL" if self.offline else "AI")
+                + ("LOCAL" if self.offline else "AI")
             ),
             MUTED,
             10,
@@ -903,7 +902,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.button(
             S - 135, H - 23, 56, 21, "教程", lambda: onboarding.show(self), UP, INK, 11
         )
-        self.button(S - 251, H - 23, 111, 21, "卡点配乐   F8", self.open_scene, MINT, BG, 12)
+        if self.checks:
+            failed = any(x.problem for x in self.checks)
+            self.button(S - 217, H - 23, 78, 21, "查看冲突" if failed else "约束检查",
+                        self.show_checks, UP, RED if failed else MINT, 11)
+        self.button(S - (332 if self.checks else 250), H - 23, 111, 21,
+                    "卡点配乐   F8", self.open_scene, DARK[1], MINT, 11)
         onboarding.highlight(self)
         self.cursor = c.create_line(L, 69, L, self.divider, fill="#f0f1f5", width=1)
         self.roll_cursor = c.create_line(
@@ -913,6 +917,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
 
     def open_intent_card(self):
         if self.busy or self.preview or self.pending_intent:
+            return
+        if self.composer.locked:
+            self.status = "请按锁定要求生成，或先解锁再拆解建议"
+            self.draw()
             return
         if self.control or self.pending_block:
             self.status = "拆解建议仅适用于整曲，请回到整曲并将控制滑块调到普通"
@@ -962,10 +970,11 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
 
     def draw_intent_card(self, x, width, height):
         analysis = self.pending_intent
-        self.txt(x, 186, "意图拆解 · 勾选后生成", INK, 16, True)
+        self.txt(x, 88, "意图拆解 · 勾选后生成", INK, 16, True)
+        self.txt(x, height - 111, "整曲编配   ·   Esc 返回修改", MUTED, 11)
         count = len(analysis.time_markers)
         tags = analysis.summary_tags
-        self.txt(x, 215, "   ·   ".join(tags[:len(tags) - count]), MINT, 12, True)
+        self.txt(x, 123, "   ·   ".join(tags[:len(tags) - count]), MINT, 12, True)
         if count > 4:
             pages = (count + 3) // 4
 
@@ -973,15 +982,15 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.marker_page = (self.marker_page + 1) % pages
                 self.draw()
 
-            self.button(x + width - 74, 203, 74, 24, f"{self.marker_page + 1}/{pages}  ›",
+            self.button(x + width - 74, 111, 74, 24, f"{self.marker_page + 1}/{pages}  ›",
                         next_page, UP, MINT, 11)
         start = len(tags) - count + self.marker_page * 4
         for i, tag in enumerate(tags[start:start + 4]):
-            self.txt(x + (i % 2) * width / 2, 241 + (i // 2) * 20, tag, MUTED, 11)
+            self.txt(x + (i % 2) * width / 2, 149 + (i // 2) * 20, tag, MUTED, 11)
 
-        y = 237 + 20 * min(2, (count + 1) // 2)
+        y = 156 + 20 * min(2, (count + 1) // 2)
         bottom = height - 82
-        step = min(79, (bottom - y - 12) // len(analysis.suggestions))
+        step = min(79, (bottom - y - 46) // len(analysis.suggestions))
         for card in analysis.suggestions:
             selected = card.id in self.selected_suggestions
             color = MINT if selected else MUTED
@@ -1015,6 +1024,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.roll.fit(pitches)
         if redraw:
             self.draw()
+
+    def grid_beat(self, x, grid):
+        cell = int((x - self.left) / (self.cell * grid))
+        return self.roll.left + clamp(cell * grid, 0, self.roll.beats - grid)
 
     def beat_at(self, x):
         return self.roll.left + clamp(
@@ -1105,18 +1118,21 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 "解锁" if self.locked(self.sel) else "锁音高",
                 self.toggle_lock,
             )
-        self.button(
-            S - 192,
-            bar + 10,
-            60,
-            26,
-            "代码",
-            lambda: cloud_panel.score_code(self),
-            UP,
-            MINT,
-            12,
-        )
-        self.button(S - 123, bar + 10, 109, 26, MOD + "K   改写", self.focus, UP, MINT)
+        if self.preview:
+            preview_panel.legend(self, bar + 23)
+        else:
+            self.button(
+                S - 192,
+                bar + 10,
+                60,
+                26,
+                "代码",
+                lambda: cloud_panel.score_code(self),
+                UP,
+                MINT,
+                12,
+            )
+            self.button(S - 123, bar + 10, 109, 26, MOD + "K   改写", self.focus, UP, MINT)
         self.rect(0, top - 23, S, 23, "#202227")
         self.button(7, top - 22, 26, 21, "‹", lambda: self.pan(dx=-1), UP, INK, 15)
         self.button(110, top - 22, 26, 21, "›", lambda: self.pan(dx=1), UP, INK, 15)
@@ -1147,8 +1163,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 10,
                 mono=True,
             )
-            if self.span[0] <= i < self.span[1]:
-                self.rect(x, top - 23, w, 2, color)
+            left, right = max(self.span[0], i), min(self.span[1], i + 1)
+            if left < right:
+                self.rect(x + (left - i) * w, top - 23, (right - left) * w, 2, color)
             else:
                 c.create_rectangle(
                     x, top, x + w, bot, stipple="gray50", fill="#0b0b0d", outline=""
@@ -1162,7 +1179,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.txt(
             12, bot + 15, "力度" if not self.control else "VELOCITY", MUTED, 10, True
         )
-        if self.span != (0, self.doc["lengthQN"]):
+        if self.span != (0, self.roll.length):
             self.button(
                 57, bot + 3, 78, 22, "听选段", lambda: self.play(True), UP, MINT, 11
             )
@@ -1187,11 +1204,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         if self.role < 2:
             for n, x, y, width in visible(active[NAMES[1 - self.role]]):
                 self.rect(x, y + 1, width, max(1, rh - 2), "#3b414a", r=1)
-        if active is not self.doc:
-            for n, x, y, width in visible(self.doc[role]):
-                if n not in active[role]:
-                    self.rect(x, y + 1, width, max(1, rh - 2), "#663942", r=1)
-                    self.rect(x, y + rh / 2, width, 1, RED)
+        marked = self.preview and self.show_marks
+        if marked:
+            ghosts = self.diff.ghosts[role, self.before]
+            kinds = {n[0]: kind for n, kind in ghosts}
+            for n, x, y, width in visible(n for n, _ in ghosts):
+                preview_panel.mark(self, kinds[n[0]], x, y + 1, width, rh - 2, True)
         if role == "upper" and automation.enabled(active, "motif"):
             project_note = automation.note_transform(active, role)
             for _, x, y, width in visible(
@@ -1199,10 +1217,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             ):
                 self.rect(x, y + rh / 2, width, 2, "#c7afff")
         for n, x, y, width in visible(active[role]):
-            fc = MINT if active is not self.doc and n not in self.doc[role] else color
-            self.rect(
-                x, y + 1, width, max(1, rh - 2), INK if self.sel == n[0] else fc, r=1
-            )
+            if marked:
+                kind = self.diff.marks[role, self.before].get(n[0])
+                preview_panel.mark(self, kind, x, y + 1, width, rh - 2)
+            else:
+                self.rect(x, y + 1, width, max(1, rh - 2),
+                          INK if self.sel == n[0] else color, r=1)
             if rh >= 12 and width > 31:
                 self.txt(x + 4, y + rh / 2, pitch(n[3]), BG, 10, True)
             if width > 12 and rh >= 6:
@@ -1232,6 +1252,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             state="normal" if self.left <= x < self.split else "hidden",
         )
         self.c.itemconfig(self.clock, text=self.position())
+        self.c.itemconfig(self.elapsed, text=cue_sheet.timestamp(self.head, self.active_bpm()))
 
     def hit(self, e):
         return next(
@@ -1259,7 +1280,14 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         ):
             at = self.piano_beat(e.x)
             p = self.piano_pitch(e.y)
-            note = self.note_at(at, p)
+            note = next(
+                (
+                    n
+                    for n in self.doc[NAMES[self.role]]
+                    if n[1] <= at < n[1] + n[2] and p == n[3]
+                ),
+                None,
+            )
             cursor = (
                 "crosshair"
                 if not note
@@ -1324,9 +1352,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         t = self.beat_at(e.x)
         if self.top - 23 <= e.y < self.top:
             self.stop()
-            self.head = t
+            grid = 0.25 if self.preview and e.state & 1 else 1
+            self.head = t = self.grid_beat(e.x, grid)
             self.sel = None
-            self.drag = ("area", t)
+            self.drag = ("area", t, grid)
+            if grid < 1:
+                self.span = (t, t + grid)
             self.draw()
             return
         if self.preview:
@@ -1337,7 +1368,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         notes = self.doc[NAMES[self.role]]
         if e.y < self.bottom:
             p = self.hi - int((e.y - self.top) / self.rh)
-            n = self.note_at(at, p)
+            n = next((n for n in notes if n[1] <= at < n[1] + n[2] and n[3] == p), None)
         else:
             candidates = [n for n in notes if abs((n[1] - at) * self.cell + 4) <= 7]
             n = min(
@@ -1370,14 +1401,15 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         elif kind == "resize":
             self.splitter = 2 * (clamp(self.drag[2] + self.drag[1] - e.y, 0, 64) // 2)
             self.draw()
-        elif kind in ("area", "overview", "block") and not self.preview:
+        elif kind in ("area", "overview", "block"):
+            grid = self.drag[2] if kind == "area" else 1
             t = (
-                self.beat_at(e.x)
+                self.grid_beat(e.x, grid)
                 if kind in ("area", "block")
-                else clamp(int((e.x - self.left) / self.w), 0, self.doc["lengthQN"] - 1)
+                else clamp(int((e.x - self.left) / self.w), 0, self.roll.length - 1)
             )
             a = self.drag[1]
-            self.span = (min(t, a), max(t, a) + 1)
+            self.span = (min(t, a), max(t, a) + grid)
             self.draw()
 
     def release(self, e):
@@ -1422,51 +1454,6 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.pending_block = None
             self.inline = False
             self.draw()
-
-    def selected_block(self):
-        """Bind IDs once. A protected selection must never become a whole-song edit."""
-        a, b = self.span
-        locked = {lock["id"] for lock in self.doc["locks"]}
-        notes = self.doc[NAMES[self.role]]
-        rows = [
-            n for n in notes
-            if n[0] not in locked and not n[5]
-            and (n[0] == self.sel if self.sel else a <= n[1] and n[1] + n[2] <= b + 1e-9)
-        ]
-        if not rows and (
-            self.sel or any(n[1] < b and n[1] + n[2] > a for n in notes)
-        ):
-            raise RequestIssue("音符已锁定、连音或跨越边界，请调整选区")
-        if self.sel:
-            a = rows[0][1]
-            b = round((a + rows[0][2]) * PPQ) / PPQ
-            if not self.local_model:
-                b = max(b, 4 * (1 + int(a // 4)))
-        return {n[0] for n in rows}, (a, b)
-
-    def focus(self):
-        if self.pending_intent:
-            self.cancel_intent_card()
-            return
-        if not self.preview and not self.busy:
-            if not self.offline:
-                try:
-                    block = self.selected_block()
-                except RequestIssue as exc:
-                    self.status = str(exc)
-                    self.draw()
-                    return
-                if not block[0] and self.span == (0, self.doc["lengthQN"]) and (
-                    not self.local_model or not any(self.doc[r] for r in NAMES)
-                ):
-                    self.all()
-                    self.entry.focus_set()
-                    return
-                self.pending_block = block
-            self.inline = True
-            self.draw()
-            self.entry.focus_set()
-            self.entry.see("insert")
 
     def choose_genre(self):
         if self.busy or self.preview or self.pending_intent:
@@ -1557,14 +1544,18 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.commit(d)
 
     def active_rack(self):
-        if self.preview and not self.before:
+        return self.take_rack(self.before)
+
+    def take_rack(self, original):
+        if self.preview and not original:
             return orchestra.arrange(
                 self.rack, self.preview, getattr(self, "plan", {}).get("patches", {})
             )
         return self.rack
 
-    def commit(self, d, status="已编辑", rack=None, bpm=None):
+    def commit(self, d, status="已编辑", rack=None, bpm=None, *, version=None):
         self.stop()
+        self.log_edit(self.redos)
         self.rack_log[id(self.doc)] = self.rack
         self.tempo_log.pop(id(d), None)
         if bpm is not None and bpm != self.bpm:
@@ -1575,10 +1566,19 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             if self.panel:
                 self.panel.refresh()
         self.past.append(self.doc)
+        for discarded in self.redos:
+            self.programs.pop(id(discarded), None)
+        if id(self.doc) in self.programs:
+            self.programs[id(d)] = self.programs[id(self.doc)]
         self.redos.clear()
         self.doc = d
         self.turn_log[id(d)] = self.turns.copy()
         self.sync_length()
+        if version:
+            try:
+                self.versions.ensure(self.snapshot(), version)
+            except ValueError:
+                status += " · 未能记录快照，请检查历史容量和工程内容"
         self.status = status
         self.draw()
 
@@ -1590,8 +1590,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             tempo = self.tempo_log.get(id(a[-1] if redo else self.doc))
             if tempo and self.bpm == tempo[0 if redo else 1]:
                 self.bpm = tempo[1 if redo else 0]
+            self.log_edit()
             b.append(self.doc)
             self.doc = a.pop()
+            self.follow_edit(b[-1], redo)
             self.rack = self.rack_log.get(id(self.doc), self.rack)
             if self.panel:
                 self.panel.refresh()
@@ -1629,18 +1631,30 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.roll.left, self.roll.beats = left, beats
         self.draw()
 
-    def toggle_part(self, role):
-        if not self.preview or self.preview["lengthQN"] != self.doc["lengthQN"]:
-            return
-        self.stop()
-        source = self.proposal if self.preview[role] == self.doc[role] else self.doc
-        self.preview[role] = source[role]
-        if role == "keys":
-            self.preview["harmony"] = source["harmony"]
-        self.before = False
-        self.select_track(NAMES.index(role))
-        self.status = "已更新 B 版"
-        self.draw()
+    def show_checks(self):
+        title = "B 版逐轨组合" if self.preview else "最近一次生成"
+        if self.manager:
+            title = "自由组合" if self.selected == "M" else "候选 " + self.selected
+        window, box = cloud_panel.dialog(self.root, "Concorde  /  约束检查")
+        ttk.Label(box, text=title, font=("", 14, "bold")).grid(sticky="w", pady=(0, 10))
+        area = tk.Text(box, wrap="word", width=72, height=17, padx=12, pady=10,
+                       bg=PANEL, fg=INK, spacing3=6, font=(FONT, 11))
+        area.grid(row=1, column=0)
+        scroll = ttk.Scrollbar(box, command=area.yview)
+        scroll.grid(row=1, column=1, sticky="ns")
+        area.configure(yscrollcommand=scroll.set)
+        sources = dict(project="工程锁", explicit="明确要求", manual="手动", ai="AI 建议",
+                       local="本地建议", inferred="推断", legacy="旧版", plan="模型附加限制",
+                       unresolved="未识别")
+        for status, color in (("未满足", RED), ("已满足", MINT), ("仅供参考", MUTED)):
+            area.tag_configure(status, foreground=color)
+            for item in self.checks:
+                if item.status == status:
+                    source = sources.get(item.source, item.source)
+                    area.insert("end", f"{item.describe()} 〔{source}〕\n", status)
+        area.configure(state="disabled")
+        ttk.Button(box, text="关闭", command=window.destroy).grid(row=2, sticky="e", pady=(10, 0))
+        cloud_panel.place(window, area)
 
     def update_transcript(self):
         turns = tuple(self.turns)
@@ -1661,307 +1675,6 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.entry.insert("1.0", deepseek.EXAMPLE)
         self.entry.focus_set()
 
-    def prompt(self, text):
-        if self.preview or self.busy:
-            return
-        self.entry.delete("1.0", "end")
-        self.entry.insert("1.0", text)
-        self.send(text)
-
-    def suggest(self):
-        self.send(suggest=True)
-
-    def local_request(self, value, block, suggest, populated):
-        """Bind free-form local requests without widening an explicit event selection."""
-        control = self.control
-        suggest = suggest or any(
-            word in value.lower() for word in ("建议", "怎么改好", "如何改进", "suggest")
-        )
-        if suggest:
-            if not populated:
-                return value or "给我一个配乐起稿建议", None, 0, True
-            value = value or "给这条轨道一些建议"
-        local_scope = any(
-            word in value for word in (
-                "选区", "选中", "这个音", "这几个音", "当前轨", "这条轨", "这一轨", "这段"
-            )
-        )
-        note_edit = self.sel and any(
-            word in value for word in (
-                "移", "升高", "降低", "拉长", "缩短", "提前", "延后", "推迟", "力度", "音高",
-                "轻一点", "换个音", "重一点", "改成", "延长", "柔和",
-            )
-        )
-        if block is None and (suggest or local_scope or note_edit or (control == 100 and self.sel)):
-            block = self.selected_block()
-        return value, block, control, suggest
-
-    def send(self, text=None, *, shape=None, block=None, intent=None, suggest=False, rules_only=False):
-        if self.preview or self.busy:
-            return
-        # Scene requests stay offline without changing the project's selected engine.
-        client = None if rules_only else self.cloud
-        local = getattr(client, "local_midi", False)
-        value = (text if text is not None else self.entry.get("1.0", "end-1c")).strip()
-        control = self.control
-        populated = any(self.doc[r] for r in NAMES)
-        if self.pending_block and block is None:
-            block = self.pending_block
-        if local:
-            if not client.ready():
-                self.status = "本地模型待配置"
-                self.message = client.setup_hint()
-                self.draw()
-                return
-            if shape is None and intent is None:
-                try:
-                    value, block, control, suggest = self.local_request(
-                        value, block, suggest, populated
-                    )
-                except RequestIssue as exc:
-                    self.status = str(exc)
-                    self.draw()
-                    return
-        elif suggest:
-            self.status = "请先切换到本地 MIDI 模型"
-            self.draw()
-            return
-        if not value and shape is None:
-            self.status = "先输入音乐要求"
-            self.entry.focus_set()
-            self.draw()
-            return
-        if not client and not (rules_only or self.offline):
-            cloud_panel.settings(
-                self, resume=lambda: self.send(text, shape=shape, block=block, intent=intent)
-            )
-            return
-        if block and not client:
-            self.status = "局部改写需要连接 AI"
-            self.draw()
-            return
-        self.pending_block = None
-        self.history = value
-        if (
-            not control
-            and not self.history
-            and (shape or self.doc.get("shape") or self.doc.get("automation"))
-        ):
-            self.history = self.doc["genre"] if self.genre == AUTO else self.genre
-        self.inline = False
-        self.c.focus_set()
-        self.busy = True
-        self.status = "正在改写…" if control or block else "正在写歌…"
-        self.message = ""
-        self.draw()
-        original = self.doc
-        self.cancel_cloud = threading.Event()
-        self.progress = SimpleQueue()
-        if client:
-            self.status = "本地模型正在构思建议…" if suggest else "理解创作意图…"
-            self.draw()
-        f = self.pool.submit(
-            harness_replay.record,
-            client,
-            original if shape is None else dict(original, shape=shape),
-            self.history,
-            NAMES[self.role],
-            block[1] if block else self.span,
-            self.modern,
-            control,
-            intent.genre if intent is not None else self.genre,
-            self.bpm,
-            self.cancel_cloud,
-            block[0] if block else None,
-            self.turns[-6:],
-            self.progress,
-            intent=intent,
-            suggest=suggest,
-            previous=self.last_run if shape is None else None,
-        )
-        self.future = f
-
-        def done():
-            if self.closed or self.future is not f:
-                return
-            if not f.done():
-                if client and not self.progress.empty():
-                    self.status = self.progress.get()
-                    self.draw()
-                self.root.after(40, done)
-                return
-            self.busy = False
-            self.future = None
-            try:
-                edit, run = f.result()
-            except RequestIssue as ex:
-                self.pending_block = block
-                self.message = str(ex)
-                self.status = "原稿已保留"
-            except Exception:
-                self.pending_block = block
-                self.message = "暂时无法完成这次改写。请稍后重试。"
-                self.status = "原稿已保留"
-            else:
-                if original != self.doc:
-                    self.status = "乐谱已更改，请重新提交"
-                    self.draw()
-                    return
-                self.stop()
-                self.previous_view = (
-                    self.role,
-                    self.sel,
-                    self.head,
-                    deepcopy(self.roll),
-                    self.span,
-                )
-                self.role = NAMES.index(edit.role)
-                self.sel = None
-                self.before = False
-                self.plan = getattr(edit, "plan", None) or {}
-                self.pending_run = run
-                self.pending_suggestion = suggest
-                self.proposal = edit.score
-                self.preview = self.proposal.copy()
-                self.proposal_contract = getattr(edit, "contract", None)
-                if block:
-                    self.span = block[1]
-                elif not control:
-                    self.span = (0, edit.score["lengthQN"])
-                    self.roll.length = edit.score["lengthQN"]
-                    self.roll.pan()
-                self.message = edit.summary
-                if block and not local:
-                    self.message = f"仅改{TRACKS[self.role]}所选片段，其余音符已保护。"
-                self.head = self.span[0] if control or block else 0
-                if local:
-                    auto_accept = not populated and not suggest
-                else:
-                    auto_accept = (
-                        not client
-                        or (not self.turns and not self.path)
-                        or edit.score["lengthQN"] != original["lengthQN"]
-                    )
-                if not control and not block and auto_accept:
-                    self.role = (
-                        next((i for i, r in enumerate(NAMES) if edit.score[r]), 0)
-                        if client
-                        else 1
-                    )
-                    self.fit(False)
-                    self.accept()
-                    return
-                first = next(
-                    (n for n in edit.score[edit.role] if n not in original[edit.role]),
-                    None,
-                )
-                if first:
-                    self.roll.reveal(first[1], first[3])
-                self.status = "模型建议待试听与采纳" if suggest else "改稿待确认"
-            self.draw()
-
-        done()
-
-    def accept(self):
-        if not self.preview:
-            return
-        candidate = self.preview
-        bpm = self.pending_run["input"]["bpm"]
-        changed = candidate != self.doc or bpm != self.bpm
-        contract = getattr(self, "proposal_contract", None)
-        if (contract or self.local_model) and candidate != self.doc:
-            try:
-                if contract:
-                    contract.verify(self.doc, candidate)
-                deepseek.validate(candidate)
-            except ValueError:
-                self.status = "当前组合与保护范围冲突，请重新选择音轨"
-                self.draw()
-                return
-        used_model = self.pending_run["model"] is not None
-        offline_song = not used_model and not self.control
-        if changed or offline_song:
-            self.last_run = harness_replay.accepted(
-                self.pending_run, self.proposal, candidate
-            )
-        self.pending_run = None
-        self.preview = self.proposal = self.previous_view = None
-        self.before = False
-        self.c.focus_set()
-        if not changed:
-            self.stop()
-            self.status = self.message = "已复现当前乐谱" if offline_song else "已保留所有原轨"
-            self.draw()
-            return
-        proposal_summary = self.message
-        self.message = (
-            "已采纳所选轨道，可撤销。"
-            if self.control
-            else ("AI · " if used_model else "")
-            + f"写好了，共 {candidate['lengthQN'] // 4} 小节。按空格听听。"
-        )
-        self.head = self.span[0]
-        if used_model:
-            changed = "、".join(
-                TRACKS[i] for i, r in enumerate(NAMES) if candidate[r] != self.doc[r]
-            )
-            if changed:
-                self.message = f"已改{changed} · 可撤销"
-            if self.pending_suggestion:
-                self.message = proposal_summary
-            elif self.plan.get("motif"):
-                self.message = self.plan["motif"]
-            self.turns.append((self.history, self.message))
-            self.entry.delete("1.0", "end")
-            self.entry.edit_reset()
-        rack = orchestra.arrange(
-            self.rack, candidate, getattr(self, "plan", {}).get("patches", {})
-        )
-        self.commit(candidate, self.message, rack, bpm=bpm)
-
-    def cancel(self):
-        if self.pending_intent:
-            self.cancel_intent_card()
-            return
-        if self.pending_lane is not None:
-            self.pending_lane = self.drag = None
-            self.draw()
-            return
-        if self.inline:
-            self.pending_block = None
-            self.inline = False
-            self.c.focus_set()
-            self.draw()
-            return
-        if not self.busy and self.preview is None:
-            return
-        if self.cancel_cloud:
-            self.cancel_cloud.set()
-        if self.future:
-            self.future.cancel()
-        self.future = None
-        self.busy = self.before = False
-        self.pending_run = None
-        self.preview = self.proposal = None
-        if self.previous_view:
-            self.stop()
-            self.role, self.sel, self.head, self.roll, self.span = self.previous_view
-            self.previous_view = None
-        self.status = "已放弃改稿，保留原版"
-        self.message = self.status
-        self.c.focus_set()
-        self.draw()
-
-    def compare(self, original):
-        if not self.preview:
-            return
-        self.stop()
-        self.before = original
-        self.roll.length = self.active()["lengthQN"]
-        self.roll.pan()
-        self.head = self.span[0]
-        self.play()
-
     def auto_mix(self):
         if self.preview or self.busy or not any(self.doc[r] for r in NAMES):
             return
@@ -1981,121 +1694,26 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.bpm = max(50, min(190, self.bpm + k))
         self.draw()
 
-    def muting(self, i):
-        self.stop()
-        self.mute[i] = not self.mute[i]
-        self.draw()
-
-    def toggle_loop(self):
-        self.loop = not self.loop
-        self.draw()
-
-    def rewind(self):
-        self.stop()
-        self.head = 0
-        self.draw()
-
-    def stop(self):
-        self.stamp = None
-        if self.render_job:
-            self.render_job.cancel()
-        self.render_job = None
-        try:
-            self.player.stop()
-        except (OSError, RuntimeError, TimeoutError):
-            pass
-        self.running = False
-        self.head = int(self.head)
-        if self.status in ("播放中", "准备试听…"):
-            self.status = "已暂停"
-        if self.head >= self.doc["lengthQN"]:
-            self.head = 0
-
-    def play(self, selection=False):
-        if not self.running and not any(self.active()[r] for r in NAMES):
-            self.status = "空工程 · 在钢琴窗写音或输入音乐要求"
-            self.draw()
-            return
-        if self.running:
-            self.stop()
-            self.draw()
-            return
-        start, end = (
-            audio.context_window(self.span, self.active()["lengthQN"])
-            if selection
-            else (int(self.head), self.active()["lengthQN"])
-        )
-        self.head = start
-        self.status = "准备试听…"
-        self.running = True
-        self.draw()
-        path = Path(self.tmp.name) / "preview.wav"
-        bpm = self.active_bpm()
-        f = self.render_pool.submit(
-            host.render,
-            path,
-            self.active(),
-            bpm,
-            self.mute.copy(),
-            start,
-            self.active_rack(),
-            end,
-        )
-        self.render_job = f
-
-        def ready():
-            if self.closed or self.render_job is not f:
-                return
-            if not f.done():
-                self.root.after(20, ready)
-                return
-            self.render_job = None
-            try:
-                f.result()
-                self.player.start(path, False)
-            except Exception as exc:
-                self.running = False
-                self.status = (
-                    str(exc)[:68]
-                    if isinstance(exc, host.PluginError)
-                    else "无法播放，请检查音频设备。"
-                )
-                self.draw()
-                return
-            self.status = "播放中"
-            self.draw()
-            stamp = self.stamp = time.monotonic()
-
-            def step():
-                if self.closed or self.stamp != stamp:
-                    return
-                self.head = start + (time.monotonic() - stamp) * bpm / 60
-                if self.head >= end:
-                    self.stop()
-                    self.head = start if selection else 0
-                    self.draw()
-                    if self.loop:
-                        self.play(selection)
-                    return
-                if self.head >= self.roll.right or self.head < self.roll.left:
-                    self.roll.pan(dx=int(self.head) - self.roll.left)
-                    self.draw()
-                self.update_head()
-                self.root.after(25, step)
-
-            step()
-
-        ready()
-
     def export(self, kind):
         if self.export_job:
             self.status = "正在导出，请稍候"
             self.draw()
             return
+        cinematic = kind == "cue"
+        ext = "wav" if cinematic else kind
+        options = {}
+        if cinematic:
+            if not any(self.active()[r] and not muted
+                       for r, muted in zip(NAMES, self.audition_mutes())):
+                self.status = "当前没有可听音符，请检查静音与独奏设置。"
+                self.draw()
+                return
+            options["title"] = "导出配乐试听 · 合成钢琴、弦乐与打击乐，忽略插件"
         dest = filedialog.asksaveasfilename(
-            defaultextension="." + kind,
-            initialfile=self.title + "." + kind,
-            filetypes=[(kind.upper(), "*." + kind)],
+            defaultextension="." + ext,
+            initialfile=self.title + ("-配乐试听" if cinematic else "") + "." + ext,
+            filetypes=[(ext.upper(), "*." + ext)],
+            **options,
         )
         if not dest:
             return
@@ -2103,16 +1721,18 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             if kind == "mid":
                 audio.midi(Path(dest), self.active(), self.active_bpm(), self.active_rack())
             else:
-                self.export_job = self.render_pool.submit(
-                    host.render,
-                    Path(dest),
-                    self.active(),
-                    self.active_bpm(),
-                    self.mute.copy(),
-                    0,
-                    self.active_rack(),
-                )
-                self.status = "正在导出 WAV…"
+                if cinematic:
+                    self.export_job = self.render_pool.submit(
+                        documentary_audio.export_wav, Path(dest), deepcopy(self.active()),
+                        self.active_bpm(), self.audition_mutes(),
+                    )
+                    self.status = "正在导出配乐试听 WAV · 合成音色，忽略插件…"
+                else:
+                    self.export_job = self.render_pool.submit(
+                        host.render, Path(dest), self.active(), self.active_bpm(),
+                        self.audition_mutes(), 0, self.active_rack(),
+                    )
+                    self.status = "正在导出 WAV…"
 
                 def finish():
                     if not self.export_job.done():
@@ -2137,14 +1757,14 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
 
 
 if __name__ == "__main__":
+    from cue_examples import launch
+
     root = tk.Tk()
     desk = Desk(root)
     if "--scene" in sys.argv:
         cloud_panel.select_engine(desk, None, "纯规则编配 · 按 F8 打开卡点配乐", offline=True)
         desk.genre = "配乐"
         root.after(150, desk.open_scene)
-    elif "--connect" in sys.argv:
-        root.after(250, lambda: cloud_panel.autoconnect(desk, True))
     else:
-        root.after(240, lambda: onboarding.first_run(desk))
+        launch(desk, sys.argv[1:])
     root.mainloop()

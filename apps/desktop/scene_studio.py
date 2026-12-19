@@ -9,6 +9,7 @@ from session import RequestIssue
 
 
 EXAMPLES = {
+    "纪录片": "海岸纪录片，16小节，80 BPM，第12秒开始旁白，第5至8小节主旋律留白，第24秒进鼓。",
     "短剧": "短剧配乐，16小节，108 BPM，前10秒有台词，第14秒突然反转，结尾留悬念。",
     "漫剧": "漫剧配乐，12小节，120 BPM，前6秒有对白，0:08爆发，追逐时紧张。",
     "广告": "广告配乐，8小节，120 BPM，前4秒有旁白，第6秒进鼓，产品特写。",
@@ -82,7 +83,7 @@ class SceneWindow(tk.Toplevel):
         d = self.desk
         current = d.entry.get("1.0", "end-1c").strip()
         if self.analysis is None or current and current != self.last_prompt:
-            self.fill(current or EXAMPLES["短剧"])
+            self.fill(current or EXAMPLES["纪录片"])
         else:
             self.refresh()
         self.update_idletasks()

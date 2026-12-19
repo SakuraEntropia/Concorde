@@ -2,18 +2,26 @@
 
 import re
 from session import RequestIssue
-
-AUTO = "自动识别"
-FREE = "不限定类型"
-GENRES = (AUTO, FREE, "古典", "现代", "配乐", "摇滚", "流行", "电子", "抒情")
+from music_keywords import AUTO, FREE, GENRES, STYLE_HINTS, lookup
 
 
-# Each entry describes a musical function, a duration in bars and a dynamic target.
-def genre_for(text, choice):
+def genre_for(text, choice, *, legacy=False):
     if choice not in GENRES:
         raise RequestIssue("请重新选择音乐类型。")
     if choice != AUTO:
         return choice
+    if legacy:
+        # run/1 recordings predate the distinction between piano and ballad.
+        return _legacy_genre(text)
+    text = text.casefold()
+    for kind, hints in STYLE_HINTS:
+        names = lookup(kind)[0].names if kind != FREE else (FREE,)
+        if any(w.casefold() in text for w in (*names, *hints)):
+            return kind
+    return FREE
+
+
+def _legacy_genre(text):
     for kind, words in [
         (FREE, ("自由形式", "无类型", "不限定", "自由曲式")),
         ("古典", ("古典", "奏鸣", "赋格", "变奏", "classical")),
@@ -186,7 +194,7 @@ def section_roles(names):
 
 def generate(text, choice, seed, *, intent=None):
     if intent is None:
-        genre = genre_for(text, choice)
+        genre = genre_for(text, choice, legacy=True)
         explicit = named_sections(text)
         total = re.search(
             r"(?<![第0-9])(\d+)\s*小节(?!进入|退出|加入|才进|进来|停奏)", text
@@ -283,10 +291,10 @@ def ideas_for(genre):
             ("短循环", "12小节极简音乐"),
         ],
         "配乐": [
-            ("云海飞行", "配乐，穿过云层飞行"),
-            ("紧张追逐", "电影配乐，夜晚追逐"),
-            ("镜头切换", "雾港3小节 → 追逐5小节 → 黎明2小节"),
-            ("安静收尾", "远景 → 脚步 → 转身 → 渐隐"),
+            ("旁白下的长音", "纪录片配乐，16小节，前8小节无鼓，用长音给旁白留空间"),
+            ("转场前停顿", "电影配乐，保留前2小节，第9小节转场前收住旋律，留下半拍停顿"),
+            ("主题再现", "电影配乐，16小节，保留前2小节，最后4小节让主题在低音区回归"),
+            ("夜间追逐", "电影配乐，追逐，16小节，渐强，保持低音脉动"),
         ],
         FREE: [
             ("自由生长", "由开头的旋律自由生长"),
@@ -295,10 +303,10 @@ def ideas_for(genre):
             ("自定段落", "晨雾3小节 → 远行5小节 → 渐隐2小节"),
         ],
         AUTO: [
-            ("电影感", "写一首电影配乐，像在云海上飞行"),
-            ("温柔钢琴", "用温柔的钢琴写一首抒情曲"),
-            ("轻快流行", "轻快的流行歌，适合夏天出发"),
-            ("电子舞曲", "写一首电子舞曲，鼓点有力量"),
+            ("纪录片旁白", "纪录片配乐，16小节，速度80，前8小节无鼓，旁白下用长音"),
+            ("人物回忆", "电影配乐，钢琴开头，保留前2小节，低声部回应主题"),
+            ("追逐转场", "电影配乐，16小节，追逐，渐强，第9小节进入高潮"),
+            ("片尾远景", "电影配乐，8小节，前4小节无鼓，逐渐减弱，收在长音上"),
         ],
     }
     return prompts.get(

@@ -12,7 +12,7 @@ SUPPORTED = sys.platform == "darwin"
 def access(action="load", client=None):
     if not SUPPORTED:
         return None
-    from deepseek import Client
+    from api_provider import Client
 
     sec = c.CDLL("/System/Library/Frameworks/Security.framework/Security")
     cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")

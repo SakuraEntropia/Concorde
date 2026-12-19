@@ -13,18 +13,18 @@ from performance import PPQ
 from viewport import clamp
 from deepseek import validate
 
-# Original two-bar seed. No generation or accompaniment hidden in this fixture.
+# Two bars for a character's return, separate from the full documentary cue.
 MOTIF = [
-    (0, 0.75, 62, 75),
-    (0.75, 0.25, 69, 63),
-    (1, 1.5, 67, 70),
-    (3, 0.5, 65, 62),
-    (3.5, 0.5, 64, 55),
-    (4, 0.75, 62, 67),
-    (4.75, 0.25, 69, 60),
-    (5, 1, 72, 78),
-    (6.5, 0.5, 71, 57),
-    (7, 0.75, 69, 66),
+    (0, 0.75, 62, 57),
+    (0.75, 0.25, 69, 68),
+    (1, 1.5, 70, 77),
+    (3, 0.5, 69, 61),
+    (3.5, 0.5, 65, 49),
+    (4, 0.75, 64, 55),
+    (4.75, 0.25, 65, 47),
+    (5, 1, 69, 62),
+    (6.5, 0.5, 72, 59),
+    (7, 0.75, 69, 45),
 ]
 
 
@@ -284,6 +284,6 @@ class Piano:
         self.entry.delete("1.0", "end")
         self.entry.insert(
             "1.0",
-            "写成 8 小节室内配乐。保留前两小节的动机，开头独奏，靠停顿和力度拉开距离。第 5 小节开始竖琴把跳进拆成短句，不加副旋律，结尾别收死，全程无鼓。",
+            "人物在门口停下，认出旧友。写成 8 小节电影配乐，保留前两小节每个音。第 5 小节让低声部回答主题，结尾留下停顿，全程无鼓。",
         )
         self.draw()

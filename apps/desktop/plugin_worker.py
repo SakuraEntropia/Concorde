@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 import sys
+import sysconfig
 import wave
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +31,8 @@ def messages(notes, bpm, pedal=()):
             yield bytes([cmd, p, v]), t * 60 / bpm
 
 
-def load(slot, kind):
+def native_path(slot):
+    """Keep the selected bundle path in projects. Resolve only in the worker."""
     path = orchestra.resolve(slot)
     if (
         not path.is_absolute()
@@ -38,16 +40,72 @@ def load(slot, kind):
         or not path.exists()
     ):
         raise PluginError(f"无法找到 {path.name}，请重新选择或旁通。")
+    if sys.platform != "win32" or path.suffix.lower() != ".vst3" or not path.is_dir():
+        return path
+
+    # Use the Python host's architecture, including when running under emulation.
+    arch = {"win-amd64": "x86_64-win", "win32": "x86-win", "win-arm64": "arm64-win"}.get(
+        sysconfig.get_platform()
+    )
+    if not arch:
+        raise PluginError("当前 Windows 宿主架构不支持此 VST3 插件包。")
+    binary = path / "Contents" / arch / path.name
+    # Never search for another binary or follow a redirected bundle entry.
+    try:
+        if binary.resolve(strict=True) == binary and binary.is_file():
+            return binary
+    except (OSError, RuntimeError):
+        pass
+    raise PluginError(f"{path.name} 未找到安全的 {arch} 同名插件文件，请检查安装。")
+
+
+def _load_state_only(path, name):
+    # Pedalboard 0.9.26 probes 1001+ values per parameter even for an empty
+    # mapping. The single-job worker only needs the plug-in's opaque state.
+    cls = pb.VST3Plugin
+    original = cls.__set_initial_parameter_values__
+
+    def initialize(plugin, values):
+        if values is None or (type(values) is dict and not values):
+            return
+        return original(plugin, values)
+
+    cls.__set_initial_parameter_values__ = initialize
+    try:
+        return pb.load_plugin(str(path), plugin_name=name)
+    finally:
+        # The original hook is inherited from Pedalboard's Python mixin.
+        del cls.__set_initial_parameter_values__
+
+
+def load(slot, kind):
+    path = native_path(slot)
     index = orchestra.patch_number(slot)
+    state_only = (
+        index is None
+        and sys.platform == "win32"
+        and path.suffix.lower() == ".vst3"
+        and getattr(pb, "__version__", None) == "0.9.26"
+        and "__set_initial_parameter_values__" not in vars(pb.VST3Plugin)
+        and callable(getattr(pb.VST3Plugin, "__set_initial_parameter_values__", None))
+        and isinstance(getattr(pb.VST3Plugin, "raw_state", None), property)
+    )
     if index is not None:
         plug = pb.load_plugin(str(path))
         plug.parameters["instrument"].raw_value = index / 128
+    elif state_only:
+        plug = _load_state_only(path, slot.get("name") or None)
     else:
         plug = pb.load_plugin(str(path), plugin_name=slot.get("name") or None)
     if not (plug.is_instrument if kind == "instrument" else plug.is_effect):
         raise PluginError("该入口类型与插槽不符。请切换乐器 / FX 或更换入口。")
     if slot.get("state"):
-        plug.raw_state = base64.b64decode(slot["state"], validate=True)
+        state = base64.b64decode(slot["state"], validate=True)
+        if state_only:
+            # The mixin's __setattr__ also enumerates parameters by name.
+            pb.VST3Plugin.raw_state.__set__(plug, state)
+        else:
+            plug.raw_state = state
     return plug
 
 
@@ -133,14 +191,8 @@ def dispatch(action, **job):
     if action == "render":
         return mix(**job)
     slot = job["slot"]
-    path = orchestra.resolve(slot)
-    if (
-        path.suffix.lower() not in SUFFIXES
-        or not path.is_absolute()
-        or not path.exists()
-    ):
-        raise PluginError("找不到所选插件。")
     if action == "inspect" and not slot.get("name"):
+        path = native_path(slot)
         fmt = pb.VST3Plugin if path.suffix.lower() == ".vst3" else pb.AudioUnitPlugin
         choices = fmt.get_plugin_names_for_file(str(path))
         if len(choices) > 1:
@@ -162,7 +214,7 @@ def dispatch(action, **job):
         raise PluginError("插件状态过大，请使用较小的预设。")
     return dict(
         slot=dict(
-            path=str(path),
+            path=slot["path"],
             name=slot.get("name") or plug.name,
             state=state,
             bypass=slot.get("bypass", False),

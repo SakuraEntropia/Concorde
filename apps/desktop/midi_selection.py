@@ -10,7 +10,9 @@ from assistant_engine import Edit
 import deepseek
 import edit_contract as ec
 import intent
+import music_keywords
 from performance import PPQ
+from score_checks import Check
 from session import ROLES, Rejected, RequestIssue, make_proposal
 
 
@@ -22,11 +24,17 @@ class Selection:
     role: str
     replacement: list
 
-    def verify(self, src, candidate):
-        if src != self.source or candidate != dict(
-            src, **{self.role: self.replacement}
-        ):
-            raise ValueError("selection or protected score changed")
+    def checks(self, src, candidate, *, bpm=None):
+        if src == self.source and candidate == dict(src, **{self.role: self.replacement}):
+            return ()
+        return (Check("lock", self.role, 1, self.source["lengthQN"] // 4, "project",
+                      "选区保护", "选区或原稿已更改，请恢复已试听的版本。"),)
+
+    def verify(self, src, candidate, *, bpm=None):
+        checks = self.checks(src, candidate, bpm=bpm)
+        if checks:
+            raise ec.TrackIssue(checks[0].describe(), checks)
+        return checks
 
 
 def _tick(qn):
@@ -53,12 +61,21 @@ def _tones(doc, role, at, center):
 
 def _insert(doc, role, span, q):
     start, stop = map(_tick, span)
+    if "前半留白" in q:
+        start += (stop - start + 1) // 2
+        if start >= stop:
+            raise RequestIssue("请至少选择两格，给后半段留出起音位置。")
     center = dict(upper=69, lower=59, bass=43, keys=56, pluck=65, drums=42)[role]
-    quiet = bool(re.search("柔|轻|弱|soft", q))
-    for i, step in enumerate((PPQ, PPQ // 2, PPQ * 2)):
+    quiet = bool(re.search("柔|轻|弱|低力度|soft", q))
+    sustain = "长音" in q and role != "drums"
+    steps = (2*PPQ, 3*PPQ, 4*PPQ) if sustain else (PPQ, PPQ // 2, PPQ * 2)
+    for i, step in enumerate(steps):
         ids = _ids(doc, role)
         notes = []
         for j, tick in enumerate(range(start, stop, step)):
+            # Leave a breath instead of adding an isolated short attack to a pad.
+            if sustain and notes and stop - tick < 2 * PPQ:
+                break
             pitches = _tones(doc, role, tick / PPQ, center)
             pitch = pitches[(j + i) % 3 if tick % (4 * PPQ) else 0]
             velocity = (54 if quiet else 76) - (j % 4) * 3
@@ -73,6 +90,21 @@ def _dynamics(rows, amount):
 
 def _shorter(rows, ratio):
     return [[*n[:2], max(1, round(_tick(n[2]) * ratio)) / PPQ, *n[3:]] for n in rows]
+
+
+def _swell(rows, rising):
+    """Offer three dynamic ranges. Notes sharing an onset share its target level."""
+    times = sorted({n[1] for n in rows})
+    if len(times) < 2:
+        raise RequestIssue("渐强或渐弱至少需要两个可改的起音位置。")
+    middle = round(sum(n[4] for n in rows) / len(rows))
+    for depth in (8, 14, 21):
+        center = min(127-depth, max(1+depth, middle))
+        slope = depth if rising else -depth
+        level = {t: center + round(slope*(2*(t-times[0])/(times[-1]-times[0])-1))
+                 for t in times}
+        notes = [[*n[:4], level[n[1]], n[5]] for n in rows]
+        yield notes, f"按起拍{'渐强' if rising else '渐弱'}，力度从 {level[times[0]]} 到 {level[times[-1]]}。"
 
 
 def _transpose(q):
@@ -171,6 +203,16 @@ def _variants(doc, q, role, span, rows, modern, suggest):
             [*n[:3], p[3], *n[4:]] for n, p in zip(rows, reversed(rows))
         ], "逆行选中音高，保留节奏与力度。"
         return
+    up = re.search("上行|向上进行|ascendingline", q)
+    down = re.search("下行|向下进行|descendingline", q)
+    if up or down:
+        if (up and down) or role in ("drums", "keys") or len({n[1] for n in rows}) < 2:
+            raise RequestIssue("请在旋律声部选择至少两个音，并指定一个方向。")
+        pitches = sorted((n[3] for n in rows), reverse=bool(down))
+        yield [[*n[:3], pitch, *n[4:]] for n, pitch in zip(rows, pitches)], (
+            f"将选中的音高按{'下行' if down else '上行'}排列，保留起拍、时值和力度。"
+        )
+        return
     fixed = re.search(r"(力度|音高|velocity|pitch)(?:改|调|设)?(?:成|到|为|=)?(\d+)", q)
     if fixed:
         field = 4 if fixed[1] in ("力度", "velocity") else 3
@@ -179,7 +221,25 @@ def _variants(doc, q, role, span, rows, modern, suggest):
             n[field] = int(fixed[2])
         yield notes, f"把选中音的{'力度' if field == 4 else '音高'}设为 {fixed[2]}。"
         return
-    soft = re.search(r"柔|轻一|轻点|弱一|弱点|减弱|降低力度|soft|quiet", q)
+    falling = re.search(r"渐弱|逐渐减弱|decrescendo|diminuendo", q)
+    rising = re.search(r"渐强|逐渐加强|(?<!de)crescendo", q)
+    if rising and falling:
+        raise RequestIssue("请把渐强和渐弱分成两个选区分别试听。")
+    if rising or falling:
+        yield from _swell(rows, bool(rising))
+        return
+    if re.search(r"发展动机|动机发展|develop(?:the)?motif|motifdevelopment", q):
+        if role in ("drums", "keys"):
+            raise RequestIssue("请在旋律声部上选择需要发展的动机。")
+        attacks = sorted({n[1] for n in rows})
+        if len(attacks) < 3:
+            raise RequestIssue("发展动机至少需要三个可改的起音位置。")
+        head = [n for n in rows if n[1] < attacks[2]]
+        tail = [n for n in rows if n[1] >= attacks[2]]
+        for index in range(3):
+            yield head + _retune(doc, role, tail, index), "保留前两次起音，后续旋律改用邻近和弦音。"
+        return
+    soft = re.search(r"柔|轻一|轻点|弱一|弱点|减弱|减轻|降低力度|soft|quiet", q)
     loud = re.search(r"加强|有力|强一|响一|重一|提高力度|loud", q)
     if soft or loud:
         for delta in (6, 12, 20):
@@ -216,7 +276,7 @@ def _variants(doc, q, role, span, rows, modern, suggest):
                     )
             yield new, f"把 {len(new) - len(rows)} 个音分成两次起奏，第二次稍轻。"
         return
-    if re.search(r"长音|拉长|延长|连奏", q):
+    if re.search(r"长音|拉长|延长|连奏|legato", q):
         for limit in (1, 2, 4):
             notes = deepcopy(rows)
             for n in notes:
@@ -236,6 +296,8 @@ def _variants(doc, q, role, span, rows, modern, suggest):
     if suggest or "建议" in q:
         yield _dynamics(rows, -10), "选中声部放轻一些，给其他声部留出空间。"
         yield _shorter(rows, 0.75), "略缩短音符，给下一次起奏留出呼吸。"
+    elif not re.search(r"变奏|改写|换个音|换音|改音|重新写|旋律|改编|改一下|修改|润色|variation|rewrite", q):
+        raise RequestIssue("未识别局部改法，原谱已保留。试试「发展动机」「断奏」或「渐强」。")
     for index in range(3):
         yield _retune(doc, role, rows, index), (
             "沿用节奏和力度，换用邻近的和弦音。" if role != "drums" else "保留节奏，替换鼓组音色。"
@@ -245,15 +307,23 @@ def _variants(doc, q, role, span, rows, modern, suggest):
 def _preserve(q):
     fields = {"音高": (3,), "力度": (4,), "节奏": (1, 2), "时值": (2,)}
     keep = set()
-    q = re.sub(r"(保留|保持|不要动|不改|别动)(音高|力度|节奏|时值)(?:和|及|，)(?=音高|力度|节奏|时值)", r"\1\2，\1", q)
+    prefix = r"(?:保留|保持|不要动|不要改(?:变)?|不改(?:变)?|别动)"
+    names = "|".join(fields)
+
+    def preserve_list(match):
+        for name in re.findall(names, match[0]):
+            keep.update(fields[name])
+        return ""
+
+    q = re.sub(rf"{prefix}(?:{names})(?:(?:和|与|及|，)(?:{names}))*", preserve_list, q)
     for field, columns in fields.items():
-        pattern = rf"(?:保留|保持|不要动|不改|别动){field}|{field}(?:保持)?不变"
+        pattern = rf"{field}(?:保持)?不变"
         if re.search(pattern, q):
             keep.update(columns)
             q = re.sub(pattern, "", q)
         if re.search(rf"只改{field}", q):
             keep.update({1, 2, 3, 4} - set(columns))
-    return q, keep
+    return q.strip("，"), keep
 
 
 def candidates(doc, request, role, span, block, modern, suggest=False):
@@ -264,8 +334,14 @@ def candidates(doc, request, role, span, block, modern, suggest=False):
     q, keep = _preserve(intent.normalize(request))
     if not q and not suggest:
         raise RequestIssue("请输入修改要求。")
-    if re.search(r"不要|禁止|不许|别动|不改|保持不变", q):
+    if re.search(r"不|禁止|别|避免|勿|without|don['’]?t|donot|^no(?=crescendo|diminuendo|staccato)", q):
         raise RequestIssue("请锁定需要保留的音符，再选择要改写的部分。")
+    # Share the vocabulary with the keyword panel and whole-score parser.
+    for hit in reversed(tuple(music_keywords.scan(q))):
+        if hit.id in ("dynamics.crescendo", "dynamics.decrescendo"):
+            q = q[:hit.start] + music_keywords.BY_ID[hit.id].zh + q[hit.end:]
+    if re.search("渐慢|渐快|ritardando|rallentando|accelerando|改变速度|改速度", q):
+        raise RequestIssue("工程使用固定速度，选区内暂不支持改变速度。")
     locked = {lock["id"] for lock in doc["locks"]}
     scoped = [
         n
@@ -277,7 +353,8 @@ def candidates(doc, request, role, span, block, modern, suggest=False):
         raise RequestIssue("选区内有锁定、连音、越界或已失效的音符。请重新选择。")
     if not rows and any(n[1] < b and n[1] + n[2] > a + 1e-9 for n in doc[role]):
         raise RequestIssue("选区中没有可改动的音符，跨界音符和锁定音已保留。")
-    if not rows and re.search("移|逆行|倒影|删除|静音|最后|末音|升高|降低|第.+音|推迟|提前|延后|缩短", q):
+    if not rows and re.search("移|逆行|倒影|删除|静音|最后|末音|升高|降低|第.+音|推迟|提前|延后|缩短|"
+                              "渐强|渐弱|crescendo|diminuendo|断奏|staccato|发展动机|动机发展|motif", q):
         raise RequestIssue("请先选择要修改的音符。")
     before = deepcopy(doc)
     answers = []

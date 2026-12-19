@@ -1,13 +1,29 @@
 """Immutable user boundaries. This module never composes notes."""
 
 import re
-from dataclasses import dataclass, asdict, replace
+from dataclasses import dataclass, replace
 from copy import deepcopy
 from fractions import Fraction
 from performance import PPQ
-from session import ROLES
+from session import ROLES, RequestIssue
+import score_checks
+from score_checks import TRACK_NAMES
+import music_keywords as keywords
 
 NUM = r"[0-9零一二两三四五六七八九十]+"
+
+
+class TrackIssue(ValueError):
+    """A track constraint the model can repair, safe to show after retries."""
+
+    def __init__(self, message, checks=()):
+        super().__init__(message)
+        self.checks = checks
+
+    def user_issue(self):
+        issue = RequestIssue(str(self) + "原工程已保留。")
+        issue.checks = self.checks
+        return issue
 
 
 def number(s):
@@ -53,9 +69,33 @@ class Contract:
     keepLead: bool = False
     noDrumsFirstBars: int = 0
     requireLastBar: bool = False
+    # (track, one-based first bar). None requires a note anywhere in the song.
+    requiredEntries: tuple = ()
+
+    cues: tuple = ()
+    sections: tuple = ()
+    origins: tuple = ()
+    preferences: tuple = ()
+    tensionWindows: tuple = ()
+    bpm: int | None = None
+
+    def preflight(self, src=None):
+        sections = None
+        if self.sections:
+            sections = []
+            at = 0
+            for name, size in self.sections:
+                sections.append(dict(name=name, startQN=at, endQN=at + 4 * size))
+                at += 4 * size
+        score_checks.curves(self.tensionWindows, self.totalBars or 64)
+        score_checks.directives(self, self.totalBars, sections, src)
 
     def packet(self):
-        return asdict(self)
+        # Keep local provenance out of model requests and preserve the wire format.
+        return {key: getattr(self, key) for key in (
+            "totalBars", "preserveFirstBars", "forbidden", "singleLine", "keepLead",
+            "noDrumsFirstBars", "requireLastBar",
+        )}
 
     def merge(self, suggestion):
         if not suggestion:
@@ -72,9 +112,18 @@ class Contract:
         if type(first) != int or not 0 <= first <= 64:
             raise ValueError("invalid preserveFirstBars")
         if total and self.totalBars and total != self.totalBars:
-            raise ValueError("respect user totalBars")
+            raise TrackIssue(f"计划要求{total}小节，请按已确认的{self.totalBars}小节调整。")
+        for role, bar in self.requiredEntries:
+            if role in banned:
+                when = f"在第{bar}小节首次进入" if bar else "在全曲中至少出现一次"
+                raise TrackIssue(f"{TRACK_NAMES[role]}必须{when}，请取消对该轨的禁用。")
+        added = [("forbidden:" + r, "plan") for r in banned if r not in self.forbidden]
+        if total and not self.totalBars:
+            added.append(("bars", "plan"))
+        if first > self.preserveFirstBars:
+            added.append(("preserveFirstBars", "plan"))
         return replace(
-            self,
+            self, origins=self.origins + tuple(added),
             totalBars=self.totalBars or total,
             preserveFirstBars=max(first, self.preserveFirstBars),
             forbidden=tuple(sorted(set(banned) | set(self.forbidden))),
@@ -83,7 +132,7 @@ class Contract:
     def restore(self, src, d):
         stop = self.preserveFirstBars * 4
         if stop > min(src["lengthQN"], d["lengthQN"]):
-            raise ValueError("protected region exceeds project")
+            raise TrackIssue(f"保护范围超出曲长，请至少保留前{self.preserveFirstBars}小节。")
         for r in ROLES:
             all_lead = self.keepLead and r == "upper"
             if not stop and not all_lead:
@@ -91,54 +140,27 @@ class Contract:
             before = [x for x in src[r] if all_lead or x[1] < stop]
             supplied = [x for x in d[r] if all_lead or x[1] < stop]
             if supplied and [x[1:] for x in supplied] != [x[1:] for x in before]:
-                raise ValueError(
-                    f"protected {r}: omit all protected events and submit continuation only"
-                )
+                key = "keepLead" if all_lead else "preserveFirstBars"
+                label = "保留主旋律" if all_lead else f"保留开头 · {TRACK_NAMES[r]}"
+                at = score_checks.bar_of(supplied[0])
+                issue = score_checks.Check("lock", r, 1, d["lengthQN"] // 4 if all_lead else stop // 4,
+                                           dict(self.origins).get(key, "explicit"), label,
+                                           f"第{at}小节起提交了不同的音符，请省略保护范围内的音符。")
+                raise TrackIssue(issue.describe(), (issue,))
             d[r] = deepcopy(before) + [x for x in d[r] if not all_lead and x[1] >= stop]
         d["harmony"][: self.preserveFirstBars] = src["harmony"][
             : self.preserveFirstBars
         ]
 
-    def verify(self, src, d):
-        if self.totalBars is not None and d["lengthQN"] != self.totalBars * 4:
-            raise ValueError(f"expected {self.totalBars} bars, got {d['lengthQN']//4}")
-        stop = self.preserveFirstBars * 4
-        for r in ROLES:
-            if r in self.forbidden and d[r]:
-                raise ValueError(f"remove forbidden track {r}")
-            if self.keepLead and r == "upper" and src[r] != d[r]:
-                raise ValueError("lead must stay unchanged")
-            if stop and [n for n in src[r] if n[1] < stop] != [
-                n for n in d[r] if n[1] < stop
-            ]:
-                raise ValueError(f"changed protected prefix on {r}")
-        if (
-            stop
-            and d["harmony"][: self.preserveFirstBars]
-            != src["harmony"][: self.preserveFirstBars]
-        ):
-            raise ValueError("harmony changed in protected region")
-        if (
-            stop
-            and self.totalBars
-            and self.totalBars * 4 > stop
-            and not any(x[1] >= stop for r in ROLES for x in d[r])
-        ):
-            raise ValueError("continuation is empty")
-        if self.noDrumsFirstBars and any(
-            n[1] < 4 * self.noDrumsFirstBars for n in d["drums"]
-        ):
-            raise ValueError(f"no drums before bar {self.noDrumsFirstBars+1}")
-        if self.requireLastBar and not any(
-            n[1] + n[2] > d["lengthQN"] - 4 for r in ROLES for n in d[r]
-        ):
-            raise ValueError("last bar entirely silent despite explicit fill request")
-        if self.singleLine:
-            active = [d[r] for r in ROLES if d[r]]
-            if len(active) != 1 or any(
-                a[1] + a[2] > b[1] + 1e-9 for a, b in zip(active[0], active[0][1:])
-            ):
-                raise ValueError("use one monophonic line")
+    def checks(self, src, d, *, bpm=None):
+        return tuple(score_checks.inspect(self, src, d, bpm))
+
+    def verify(self, src, d, *, bpm=None):
+        checks = self.checks(src, d, bpm=bpm)
+        failed = [x for x in checks if x.problem]
+        if failed:
+            raise TrackIssue(" ".join(x.describe() for x in failed[:3]), checks)
+        return checks
 
 
 def from_request(text):
@@ -156,11 +178,11 @@ def from_request(text):
     extra = re.search(rf"(?:续写|再写|接着写|延长)({NUM})小节", q)
     if total is None and first and extra:
         total = first + number(extra[1])
-    fill = bool(re.search(r"写满|填满", q)) and not re.search(
+    fill = bool(re.search(keywords.FILL, q)) and not re.search(
         r"休止|留白|静默|空出|静音|空一|不发声", q
     )
     banned = set()
-    no_drums = r"(?:无|没有|不要|别|不|禁用|去掉|移除|禁止)(?:加|用|要|加入|任何|出现|再|有|打)*鼓|no\s*drums?"
+    no_drums = rf"{keywords.MUTE}(?:{keywords.ALIASES['drums']})"
     intro = 0
     for part in re.split(r"[，。；,;]", q):
         if not re.search(no_drums, part, re.I):
@@ -170,14 +192,14 @@ def from_request(text):
             intro = max(intro, number(early[1]))
         elif not re.search(r"第.+小节|前奏|尾声|主歌|副歌", part):
             banned.add("drums")
-    if re.search(r"只(?:要|用|留|许)鼓(?:组|点)?(?:[，。；,]|$)", q):
+    if re.search(keywords.ONLY_DRUMS, q):
         banned.update(set(ROLES) - {"drums"})
     if re.search(
         r"(?:^|只许|只要|只用|仅用|写一首|全曲|全程|[，。；,]|(?<!前)(?<!第)[0-9〇一二三四五六七八九十]小节的?)钢琴独奏(?:[，。；,]|$)",
         q,
     ):
         banned.update(set(ROLES) - {"upper", "keys"})
-    single = bool(re.search(r"只(?:给|要|留|写|用)一条(?:主)?旋律|全曲单声部", q))
+    single = bool(re.search(keywords.SINGLE_LINE, q))
     if single:
         banned.add("drums")
     return Contract(
@@ -185,7 +207,7 @@ def from_request(text):
         first,
         tuple(sorted(banned)),
         single,
-        bool(re.search(r"保留主旋律|主旋律(?:完全)?不变", q)),
+        bool(re.search(keywords.KEEP_LEAD, q)),
         intro,
         fill,
     )

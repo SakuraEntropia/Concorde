@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' data: file:; img-src 'self' data: file:">
+<title>潮线 · Tide Line / Concorde 配乐手记</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a141a;color:#f7efe0;font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1150px;margin:auto;padding:clamp(16px,4vw,48px)}
+header,footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;color:#90aaa9;font:13px/1.6 Consolas,monospace;letter-spacing:1px}
+figure{margin:22px 0;position:relative} img,audio{width:100%;display:block}
+#cursor{position:absolute;top:30.2%;height:62.7%;left:13.333%;width:2px;background:#fff5ca;box-shadow:0 0 9px #f7d782}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:24px 0}
+button{background:#14252c;border:0;border-top:2px solid #334c56;color:#acbfbe;cursor:pointer;text-align:left;padding:10px 12px;font:inherit}
+button:hover,button[aria-current=true]{color:#f6d798;background:#20363f;border-color:#f6d798}
+button:focus-visible{outline:2px solid #7de3c2}
+time{display:block;font:12px/1.8 Consolas,monospace;letter-spacing:1px}
+article{display:grid;grid-template-columns:1fr 2.6fr;gap:16px;align-items:baseline;min-height:155px}
+h1{font:normal clamp(24px,3vw,38px)/1.2 Georgia,serif;margin:0}p{margin:0 0 12px}#note{color:#96c8c6}
+footer{margin-top:18px;border-top:1px solid #273f47;padding-top:14px}
+@media(max-width:620px){article{display:block}h1{margin-bottom:12px}button{padding:6px}time{letter-spacing:0}nav{gap:3px}header,footer{font-size:11px}}
+</style>
+<main>
+<header><span>CONCORDE　/　配乐手记　01</span><span>原创配乐　·　合成音色　·　无旁白音轨</span></header>
+<figure><img src="Tide-Line.svg" alt="潮线的六个声部，第二段主旋律和打击留空，第三段合奏。"><div id="cursor"></div></figure>
+<audio controls preload="metadata" src="Tide-Line.mp3">请用音频播放器打开同目录下的 Tide-Line.mp3。</audio>
+<nav aria-label="跳到配乐段落">
+<button data-at="0" aria-current="true"><time>00:00</time>潮痕</button>
+<button data-at="12"><time>00:12</time>口述</button>
+<button data-at="24"><time>00:24</time>破浪</button>
+<button data-at="36"><time>00:36</time>归岸</button>
+</nav>
+<article aria-live="polite"><h1 id="title">潮痕</h1><div><p id="scene"></p><p id="note"></p></div></article>
+<footer><span>音乐为设想的海岸纪录片场景而写。点段落名可反复试听。</span><span>01 / 01　·　TIDE LINE</span></footer>
+</main>
+<script>
+const player=document.querySelector('audio'), buttons=Array.from(document.querySelectorAll('button'));
+const moments=[
+  ['退潮后的石阶。镜头沿着潮痕移动，第一道水线渐渐露出来。','听钢琴从 A 跳到 D，接着走到 E、F。句子很短，第二次起音时稍稍改变了方向。'],
+  ['镜头停在一位讲述者的手上。这里预留十二秒，试着念一句很轻的旁白。','钢琴主题整段退出，长音继续托住和声。看图上第一轨的空白，再听后半句怎样慢慢积蓄力量。'],
+  ['浪头越过堤岸。镜头第一次抬高，远处的海面进入画幅。','第九小节的第一拍，打击和主题同时回来。开头的四个音向上多走一步，乐句抵达更高的位置。'],
+  ['水退回去。画面重新落在开头那道潮痕上。','鼓声停下，开头的跳进再次出现。最后的 D 比第一次到达的 D 低一个八度，让余音自己消失。']
+];
+let shown=-1, frame;
+function draw(){
+  const seconds=Math.max(0,Math.min(player.currentTime,48));
+  document.getElementById('cursor').style.left=(160+seconds*1000/48)/12+'%';
+  const index=Math.min(3,Math.floor(seconds/12));
+  if(index===shown)return;
+  shown=index;
+  buttons.forEach((b,i)=>b.setAttribute('aria-current',String(i===index)));
+  document.getElementById('title').textContent=buttons[index].lastChild.textContent;
+  document.getElementById('scene').textContent=moments[index][0];
+  document.getElementById('note').textContent=moments[index][1];
+}
+function tick(){draw(); if(!player.paused)frame=requestAnimationFrame(tick)}
+player.addEventListener('play',()=>{cancelAnimationFrame(frame);tick()});
+for(const name of ['seeked','pause','ended','timeupdate'])player.addEventListener(name,draw);
+buttons.forEach(b=>b.addEventListener('click',()=>{
+  player.currentTime=Number(b.dataset.at);
+  draw();
+  player.play().catch(()=>{document.getElementById('note').textContent='请确认同目录里有 Tide-Line.mp3，或使用播放器的播放键。'});
+}));
+draw();
+</script>
+</html>

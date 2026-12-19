@@ -11,6 +11,7 @@ import re
 import arrangement
 from assistant_engine import Edit
 import deepseek
+from edit_contract import TrackIssue
 import local_midi
 import midi_selection
 import phrase_plan
@@ -241,13 +242,13 @@ def pitches(doc, role, note, fixed, literal):
     return {pitch} | {p for p in range(low, high+1) if p % 12 in {v % 12 for v in tones}}
 
 
-def arrange(client, inputs, intent, cancel, progress):
+def arrange(client, inputs, intent, cancel, progress, *, contract=None):
     doc, control, focus = inputs["doc"], inputs["control"], inputs["role"]
     span = tuple(inputs["span"])
     draft = Edit(*arrangement.arrange(doc, intent, focus, span, inputs["modern"],
-                                      control, inputs["genre"]))
+                                      control, inputs["genre"], contract=contract))
     score = draft.score
-    contract = intent.contract()
+    contract = contract or intent.contract()
     locked = {lock["id"] for lock in doc["locks"]}
     first, stop = span if control else (contract.preserveFirstBars * 4, score["lengthQN"])
     fixed = anchors(score)
@@ -285,7 +286,10 @@ def arrange(client, inputs, intent, cancel, progress):
                 check(note in score[role])
     if not control:
         draft.contract = contract
-        contract.verify(doc, score)
+        try:
+            contract.verify(doc, score, bpm=inputs["bpm"])
+        except TrackIssue as exc:
+            raise exc.user_issue() from exc
     deepseek.validate(score)
     check(review(score, inputs["modern"])["verdict"] in ("pass", "advisory"))
     prefix = "起稿建议" if inputs["suggest"] else score["genre"]
@@ -293,7 +297,7 @@ def arrange(client, inputs, intent, cancel, progress):
     return draft
 
 
-def generate(client, inputs, intent, cancel, progress):
+def generate(client, inputs, intent, cancel, progress, *, contract=None):
     active(cancel)
     q, control = inputs["request"], inputs["control"]
     # Explicit blocks and suggestions have narrower authority than the track slider.
@@ -305,4 +309,4 @@ def generate(client, inputs, intent, cancel, progress):
     if selected or (control and (local_action or (
             control == 100 and not re.search("编配|编曲|生成", q)))):
         return select(client, inputs, cancel, progress)
-    return arrange(client, inputs, intent, cancel, progress)
+    return arrange(client, inputs, intent, cancel, progress, contract=contract)

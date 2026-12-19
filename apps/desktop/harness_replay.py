@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,10 +10,14 @@ import threading
 
 from assistant_engine import compose
 import deepseek
+import edit_contract as ec
 import intent as musical
 import local_midi
 import mixing
+import music_keywords as keywords
 import projects
+import score_agent
+import semantic_intent
 from session import RequestIssue, ROLES
 from song_form import AUTO, GENRES
 
@@ -42,9 +47,15 @@ class _Recorder:
         self._client = client
         self.calls = []
 
-    def call(self, payload, **runtime):
+    def call(self, payload, *, optional=False, **runtime):
         request = deepcopy(payload)
-        response = self._client.call(payload, **runtime)
+        try:
+            response = self._client.call(payload, **runtime)
+        except (RequestIssue, OSError):
+            if not optional:
+                raise
+            # A failed optional review must also be reproducible offline.
+            response = {}
         self.calls.append(dict(request=request, response=deepcopy(response)))
         return response
 
@@ -55,7 +66,7 @@ class _Playback:
         self.calls = calls
         self.index = 0
 
-    def call(self, payload, **runtime):
+    def call(self, payload, *, optional=False, **runtime):
         step = self.index + 1
         if self.index == len(self.calls):
             raise ReplayError(f"缺少第 {step} 轮模型响应。")
@@ -64,6 +75,21 @@ class _Playback:
             raise ReplayError(f"第 {step} 轮请求与记录不一致，请检查输入和程序版本。")
         self.index += 1
         return deepcopy(item["response"])
+
+
+def _partial(doc, control, block, suggest):
+    # A model suggestion on a populated score edits just the selected material.
+    # On a blank score the same action proposes a whole cue.
+    return bool(control) or block is not None or (suggest and any(doc[r] for r in ROLES))
+
+
+def _contract(inputs, intent):
+    if intent is None or _partial(inputs["doc"], inputs["control"], inputs["block"],
+                                  inputs.get("suggest", False)):
+        return None
+    contract = intent.contract()
+    return replace(contract, origins=tuple(map(tuple, inputs.get("origins", ()))),
+                   preferences=contract.preferences + tuple(map(tuple, inputs.get("references", ()))))
 
 
 def _execute(client, inputs, cancel, progress):
@@ -75,14 +101,16 @@ def _execute(client, inputs, cancel, progress):
     control, genre, block = inputs["control"], inputs["genre"], inputs["block"]
     legacy = "intent" not in inputs
     intent = None if legacy else musical.Intent.from_packet(inputs["intent"])
+    contract = _contract(inputs, intent)
     if client is None:
         edit = compose(
-            *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy
+            *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy,
+            contract=contract,
         )
     elif inputs.get("engine") == local_midi.ENGINE:
         import midi_composer
 
-        edit = midi_composer.generate(client, inputs, intent, cancel, progress)
+        edit = midi_composer.generate(client, inputs, intent, cancel, progress, contract=contract)
     else:
         edit = deepseek.generate(
             client,
@@ -95,14 +123,20 @@ def _execute(client, inputs, cancel, progress):
             history=inputs["history"],
             progress=progress,
             instruments=inputs["instruments"],
+            agent=inputs.get("agent"),
             intent=intent,
             legacy=legacy,
+            contract=contract,
         )
-    local_selection = inputs.get("suggest") and any(doc[r] for r in ROLES)
-    if not control and block is None and not local_selection:
+    if not _partial(doc, control, block, inputs.get("suggest", False)):
         edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
     elif "mix" in doc:
         edit.score["mix"] = deepcopy(doc["mix"])
+    if getattr(edit, "contract", None):
+        try:
+            edit.checks = edit.contract.verify(doc, edit.score, bpm=inputs["bpm"])
+        except ec.TrackIssue as exc:
+            raise exc.user_issue() from exc
     return edit
 
 
@@ -129,7 +163,7 @@ def _same_source(doc, intent, previous):
     before = previous["input"]["intent"]
     adjustable = {*musical.RANGES, *musical.SWITCHES, "tension"}
     return all(
-        before[k] == v for k, v in intent.packet().items() if k not in adjustable
+        before.get(k) == v for k, v in intent.packet().items() if k not in adjustable
     )
 
 
@@ -150,20 +184,40 @@ def record(
     *,
     intent=None,
     previous=None,
+    critic=False,
     suggest=False,
 ):
     """Return an Edit and a detached run. None selects the rule-only composer."""
-    local = getattr(client, "local_midi", False)
+    local = getattr(client, "local_midi", False) is True
     if suggest and not local:
         raise RequestIssue("请先选择本地 Concorde MIDI 模型。")
     if client is None and block is not None:
         raise RequestIssue("局部改写需要连接 AI")
     recorder = _Recorder(client) if client is not None else None
-    instruments = deepseek.instrument_catalog(control, block) if recorder and not local else {}
-    partial = bool(control) or block is not None or (suggest and any(doc[r] for r in ROLES))
+    cloud = recorder is not None and not local
+    instruments = deepseek.instrument_catalog(control, block) if cloud else {}
+    partial = _partial(doc, control, block, suggest)
     if partial and intent is not None:
         raise RequestIssue("单独调节音乐意图只适用于整曲创作。")
-    intent = intent or musical.parse(request, AUTO if partial else genre, partial=partial)
+    prompt = request
+    generation = None
+    references = []
+    if isinstance(intent, semantic_intent.Document):
+        prompt = intent.raw
+        generation = intent.compile()
+        intent, request = generation.intent, generation.request
+        genre = AUTO if intent.genre == musical.FREE else intent.genre
+    else:
+        if intent is None and not partial:
+            # Only direct generation uses the original text. Never recover rejected
+            # descriptions from a semantic draft or a frozen intent file.
+            for hit in keywords.scan(prompt):
+                if keywords.BY_ID[hit.id].support == keywords.REFERENCE:
+                    label = ("不要" if hit.negated else "") + hit.text
+                    references.append((hit.id, label, 1, None))
+        intent = intent or musical.parse(prompt, AUTO if partial else genre, partial=partial)
+        if cloud and not partial:
+            request = musical.cloud_request(prompt)
     if not partial and not recorder and _same_source(doc, intent, previous):
         doc = previous["input"]["doc"]
         span = (0, doc["lengthQN"])
@@ -173,8 +227,8 @@ def record(
         doc=deepcopy(doc),
         # Freeze the actual provider instruction too. Replay must not depend on
         # changes to the alias dictionary or on parsing the user's prompt again.
-        request=musical.cloud_request(request) if recorder and not local and not partial else request,
-        prompt=request,
+        request=request,
+        prompt=prompt,
         intent=intent.packet(),
         role=role,
         span=list(span),
@@ -183,11 +237,17 @@ def record(
         genre=genre,
         bpm=bpm,
         block=None if block is None else sorted(block),
-        history=deepcopy(history) if recorder and not local else [],
+        history=deepcopy(history) if cloud else [],
         instruments={str(i): name for i, name in instruments.items()},
     )
     if local:
         inputs.update(engine=local_midi.ENGINE, suggest=bool(suggest))
+    elif cloud:
+        inputs["agent"] = score_agent.brief(doc, request, genre, role, span, block, critic)
+    if generation:
+        inputs.update(origins=generation.origins, references=generation.references)
+    elif references:
+        inputs["references"] = references
     edit = _execute(recorder, inputs, cancel or threading.Event(), progress)
     run = dict(
         schema=SCHEMA,
@@ -202,6 +262,20 @@ def record(
 
 def accepted(run, proposal, candidate):
     """Remember the user's per-track A/B choices, not a second copy of the score."""
+    inputs = run["input"]
+    if "intent" in inputs:
+        contract = _contract(inputs, musical.Intent.from_packet(inputs["intent"]))
+        if contract:
+            plan = run["result"].get("plan") or {}
+            extra = plan.get("constraints")
+            if extra:
+                contract = contract.merge(dict(extra, forbidden=list(extra["forbidden"])))
+            contract.verify(inputs["doc"], candidate, bpm=inputs["bpm"])
+        elif inputs["doc"]["locks"] != candidate["locks"]:
+            raise ec.TrackIssue("选区锁定记录发生变化，请恢复原轨。")
+        # Exact pitch edits may change a velocity-locked note's pitch. The
+        # project validator compares each locked field against its stored value.
+        _project(inputs, candidate)
     kept = [r for r in ROLES if proposal[r] != candidate[r]]
     if not kept:
         return run
@@ -234,10 +308,11 @@ def _check(run):
     local = data.get("engine") == local_midi.ENGINE
     if local:
         if (run["model"] not in tuple(local_midi.MODELS.values()) or run["schema"] != SCHEMA
-                or type(data.get("suggest")) is not bool):
+                or type(data.get("suggest")) is not bool or "agent" in data):
             raise ReplayError("本地 MIDI 模型记录不兼容。")
     elif "engine" in data or "suggest" in data:
         raise ReplayError("无法识别生成引擎。")
+    max_calls = 64 if local else (5 if data.get("agent", {}).get("critic") is True else 4)
     a, b = data["span"]
     block = data["block"]
     if block is not None and not (
@@ -256,7 +331,7 @@ def _check(run):
         and isinstance(run["kept"], list)
         and set(run["kept"]) <= set(ROLES)
         and isinstance(run["calls"], list)
-        and len(run["calls"]) <= (64 if local else 4)
+        and len(run["calls"]) <= max_calls
     ):
         raise ReplayError("生成记录的输入或轮次无效。")
     if run["model"] is None:
@@ -280,14 +355,14 @@ def replay(run):
             if role == "keys":
                 edit.score["harmony"] = inputs["doc"]["harmony"].copy()
         if getattr(edit, "contract", None):
-            edit.contract.verify(inputs["doc"], edit.score)
+            edit.checks = edit.contract.verify(inputs["doc"], edit.score, bpm=inputs["bpm"])
         _project(inputs, edit.score)
         if _json(_result(edit, run)) != _json(run["result"]):
             raise ReplayError("回放乐谱、创作计划或调用记录与录制结果不一致。")
         return edit
     except ReplayError:
         raise
-    except RequestIssue as exc:
+    except (RequestIssue, ec.TrackIssue) as exc:
         raise ReplayError(f"离线回放未完成。{exc}") from exc
     except (
         ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError
@@ -322,6 +397,8 @@ def main():
     inspect = commands.add_parser("intent", help="仅解析音乐意图并打印 JSON")
     capture = commands.add_parser("record", help="用本地编配器录制整曲")
     inspect.add_argument("prompt")
+    inspect.add_argument("--semantic", action="store_true", help="输出带来源与决定的 intent/2")
+    inspect.add_argument("--suggest", action="append", default=[], help="添加一条待选模拟建议")
     inspect.add_argument("-o", "--output", type=Path, help="保存可编辑的意图 JSON")
     source = capture.add_mutually_exclusive_group(required=True)
     source.add_argument("prompt", nargs="?")
@@ -346,8 +423,16 @@ def main():
                 if not sep or not value or name in changes:
                     parser.error("请用 --set 参数=值，每个参数只设置一次。")
                 changes[name] = value
-            if args.action == "record" and args.intent_file:
-                intent = musical.Intent.from_packet(read(args.intent_file))
+            if args.action == "intent" and args.semantic:
+                intent = semantic_intent.analyze(args.prompt, suggestions=args.suggest)
+            elif args.action == "intent" and args.suggest:
+                parser.error("--suggest 需与 --semantic 一起使用。")
+            elif args.action == "record" and args.intent_file:
+                packet = read(args.intent_file)
+                if isinstance(packet, dict) and packet.get("schema") == semantic_intent.SCHEMA:
+                    intent = semantic_intent.Document.from_packet(packet)
+                else:
+                    intent = musical.Intent.from_packet(packet)
             else:
                 intent = musical.parse(args.prompt)
             intent = intent.with_values(changes)

@@ -100,12 +100,73 @@ class Cursor:
         self.allowed = []
 
 
+def mapped_base(folder):
+    """Load the already verified v3 BF16 shards into disposable file-backed storage.
+
+    Windows accounts private, copy-on-write mappings against the commit limit.
+    Map a temporary *copy* with shared writes instead. Each tensor owns a view
+    keeping that mapping alive, never a writable view of the downloaded files.
+    """
+    import mmap
+    import shutil
+    import tempfile
+    import torch
+    from accelerate import init_empty_weights
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    config = AutoConfig.from_pretrained(folder, local_files_only=True)
+    with init_empty_weights():
+        base = AutoModelForCausalLM.from_config(
+            config, torch_dtype=torch.bfloat16, attn_implementation="sdpa")
+    index = json.loads((folder / "model.safetensors.index.json").read_bytes())["weight_map"]
+    shards = sorted(set(index.values()))
+    check(all(Path(name).name == name and name.endswith(".safetensors") for name in shards))
+    if shutil.disk_usage(tempfile.gettempdir()).free < sum((folder/name).stat().st_size for name in shards):
+        raise Invalid("本地 7B 推理需要约 16 GB 临时磁盘空间。")
+    state = {}
+    for name in shards:
+        # The hashes of the index and every shard are checked by train.base_hash.
+        with (folder/name).open("rb") as source, tempfile.TemporaryFile() as scratch:
+            size = int.from_bytes(source.read(8), "little")
+            check(0 < size <= 16 * 1024 ** 2)
+            header = json.loads(source.read(size))
+            header.pop("__metadata__", None)
+            shutil.copyfileobj(source, scratch, 4 * 1024 ** 2)
+            scratch.flush()
+            mapping = mmap.mmap(scratch.fileno(), 0, access=mmap.ACCESS_WRITE)
+        for key, spec in header.items():
+            start, end = spec["data_offsets"]
+            count = math.prod(spec["shape"])
+            check(index.get(key) == name and key not in state and spec["dtype"] == "BF16"
+                  and 0 <= start < end <= len(mapping) and end - start == 2 * count)
+            state[key] = torch.frombuffer(mapping, dtype=torch.bfloat16, count=count,
+                                          offset=start).reshape(spec["shape"])
+    base.load_state_dict(state, strict=True, assign=True)
+    return base
+
+
+def merge_adapter(model, dtype, mapped):
+    from peft.tuners.lora import LoraLayer
+
+    # PEFT 0.10 promotes each merged projection to FP32. Recast immediately.
+    for layer in model.modules():
+        if isinstance(layer, LoraLayer):
+            weight = layer.get_base_layer().weight
+            backing = weight.detach() if mapped else None
+            layer.merge()
+            if mapped:
+                backing.copy_(weight.detach())
+                weight.data = backing
+            else:
+                layer.get_base_layer().to(dtype=dtype)
+    return model.unload().eval()
+
+
 class Engine:
     def __init__(self, version):
         import torch
         import listen
         import train
-        from peft.tuners.lora import LoraLayer
 
         torch.set_num_threads(min(6, os.cpu_count() or 1))
         self.torch = torch
@@ -114,6 +175,8 @@ class Engine:
                      and torch.cuda.is_available() and torch.cuda.is_bf16_supported())
         path = Path("ml/models") / f"concorde-midi-{version}"
         large = version == "v3"
+        mapped = large and not self.cuda and os.getenv(
+            "CONCORDE_MIDI_MAPPED", "1" if sys.platform == "win32" else "0") == "1"
         dtype = torch.bfloat16 if self.cuda or large else torch.float32
         self.sha = train.digest(path / "adapter_model.safetensors")
         if self.cuda:
@@ -127,18 +190,12 @@ class Engine:
                     or train.digest(folder / "tokenizer.json") != cfg["tokenizer"]):
                 raise Invalid(f"基座校验失败，请重新下载 Concorde MIDI {version} 基座。")
             self.tok = AutoTokenizer.from_pretrained(folder, local_files_only=True)
-            base = AutoModelForCausalLM.from_pretrained(
+            base = mapped_base(folder) if mapped else AutoModelForCausalLM.from_pretrained(
                 folder, local_files_only=True, torch_dtype=dtype, low_cpu_mem_usage=True,
                 attn_implementation="sdpa", use_safetensors=True,
             )
             model = train.restore_adapter(base, path, False)
-        # PEFT 0.10 promotes a merged projection to FP32. Recast each one
-        # immediately to avoid holding a full 7B model in FP32 on CPU or GPU.
-        for layer in model.modules():
-            if isinstance(layer, LoraLayer):
-                layer.merge()
-                layer.get_base_layer().to(dtype=dtype)
-        self.net = model.unload().eval()
+        self.net = merge_adapter(model, dtype, mapped)
         self.device = self.net.device
         self.pad = self.tok.pad_token_id
 

@@ -5,14 +5,11 @@ import re
 
 from session import RequestIssue
 import automation
+from performance import PPQ
+from music_keywords import PRESETS
+
 
 DEFAULT = dict(curve=[], take=0, density=50, light=50, space=50, timing=0)
-PRESETS = {
-    "渐强": [15, 25, 58, 80, 96],
-    "渐弱": [96, 80, 58, 25, 15],
-    "先扬后抑": [26, 61, 98, 62, 16],
-    "两次起伏": [18, 84, 28, 98, 34],
-}
 
 
 def clamp(x, a=0, b=100):
@@ -23,6 +20,10 @@ def sample(line, x):
     pos = clamp(x, 0, 1) * (len(line) - 1)
     i = int(pos)
     return round(line[i] + (line[min(i + 1, len(line) - 1)] - line[i]) * (pos - i))
+
+
+def invert_pitch(pitch, axis):
+    return 2 * axis - pitch
 
 
 def levels(doc, text, form, *, intent=None):
@@ -41,6 +42,7 @@ def levels(doc, text, form, *, intent=None):
     else:
         _legacy_knobs(text, knobs)
     count = form["lengthQN"] // 4
+    windows = intent.curves(count) if intent and intent.tensionWindows else ()
     energy = []
     for s in form["sections"]:
         a, b = s["startQN"] // 4, s["endQN"] // 4
@@ -61,10 +63,14 @@ def levels(doc, text, form, *, intent=None):
                     else 1 - abs(pos - 0.65) * 2
                 )
                 value = s["energy"] + round((ramp - 0.5) * 18)
+            if not knobs["curve"]:
+                for first, last, curve in windows:
+                    if first <= bar + 1 <= last:
+                        value = sample(PRESETS[curve], (bar + 1 - first) / max(1, last - first))
             energy.append(clamp(value))
-        if line:
+        if line or windows:
             s["energy"] = round(sum(energy[a:b]) / (b - a))
-    return knobs, energy, bool(line)
+    return knobs, energy, bool(line or windows)
 
 
 def _legacy_knobs(text, knobs):
@@ -147,10 +153,12 @@ def harmonize(chords, text, energy, span, knobs):
 
 # Signed durations in twelfths of a quarter. Negative spans are actual rests.
 # A cell fills two beats. Its answering half can be exchanged independently.
+LONG_SHORT = (18, 6)
+SHORT_LONG = (6, 18)
 CELLS = {
-    "配乐": ((24,), (18, 6), (12, -6, 6), (12, 6, 6), (6, 6, 6, 6)),
+    "配乐": ((24,), LONG_SHORT, (12, -6, 6), (12, 6, 6), (6, 6, 6, 6)),
     "抒情": ((18, -6), (24,), (12, 12), (18, 6), (6, 6, 12)),
-    "流行": ((12, -6, 6), (6, 18), (12, 6, 6), (6, 6, 12), (6, 6, 6, 6)),
+    "流行": ((12, -6, 6), SHORT_LONG, (12, 6, 6), (6, 6, 12), (6, 6, 6, 6)),
     "电子": (
         (6, -6, 6, -6),
         (6, 6, -6, 6),
@@ -212,7 +220,40 @@ def rhythm(genre, energy, knobs, text, bar, pos, ending, salt):
     return seq
 
 
-def realize(doc, phrases, text, energy, knobs, drawn, chords, seed):
+def _film_cell(opening, source, at, chord, energy, shift):
+    """Compress the supplied cell, allowing a breath before the next bar."""
+    rows = [n for n in opening if source <= n[1] < source + 4]
+    if len(rows) < 2 or any(n[5] or n[2] < 2/PPQ for n in rows):
+        return []
+    # A high seed plus two independent register lifts used to flatten the
+    # contour against the MIDI ceiling. Transpose the cell as one unit.
+    pcs = {v % 12 for v in chord}
+    low = max(48 - n[3] for n in rows)
+    high = min(81 - n[3] for n in rows)
+    moves = [i for i in range(low, high + 1) if (rows[0][3] + i) % 12 in pcs]
+    if not moves:
+        return []
+    move = min(moves, key=lambda i: abs(i - shift))
+    result = []
+    for i, (_, t, d, pitch, velocity, _) in enumerate(rows):
+        start = round((t - rows[0][1]) * PPQ * .75)
+        stop = round((min(t + d, source + 4) - rows[0][1]) * PPQ * .75)
+        if stop <= start:
+            return []
+        v = clamp(velocity + (energy - 40) // 4, 24, 112)
+        target = pitch + move
+        # Keep passing notes free, resolving the exposed end of each gesture.
+        if i == len(rows) - 1 and target % 12 not in pcs:
+            choices = [p for p in range(48, 82) if p % 12 in pcs
+                       and (p - result[-1][3]) * (pitch - rows[i-1][3]) >= 0]
+            if choices:
+                target = min(choices, key=lambda p: abs(p - target))
+        result.append([f"film-{at * PPQ + start}", at + start / PPQ,
+                       (stop - start) / PPQ, target, v, 0])
+    return result
+
+
+def realize(doc, phrases, text, energy, knobs, drawn, chords, seed, *, opening=()):
     """Use the harmonic draft and phrase sources to pitch each rhythmic attack."""
     g = doc["genre"]
     lead = doc["upper"]
@@ -263,6 +304,12 @@ def realize(doc, phrases, text, energy, knobs, drawn, chords, seed):
             # Exact returns reuse realized timing too. Hand-drawn dynamics can
             # rephrase them, unless literal repetition was explicitly requested.
             source = src + a - start if src is not None else None
+            if (opening and source is not None and q["action"] == "diminish"
+                    and not (expressive or explicit or q["cadence"])):
+                cell = _film_cell(opening, source, a, chords[doc["harmony"][i]][1], e, q["shift"])
+                if cell:
+                    result.extend(cell)
+                    continue
             reuse = q["action"] in ("recall", "tonic_return") or (
                 q["action"] in ("answer", "variation")
                 and a == start
@@ -282,12 +329,17 @@ def realize(doc, phrases, text, energy, knobs, drawn, chords, seed):
                     or not any(k in text for k in ("转调", "借用", "副属"))
                 )
             ):
-                old = [n for n in result if source <= n[1] < source + 4]
+                # A protected input motif is restored only after arrangement.
+                # Use its real attacks for the return, including sub-grid pickups.
+                old = [n for n in opening if source <= n[1] < source + 4]
+                if not old or any(n[5] or n[1] + n[2] > source + 4 + 1e-9 for n in old):
+                    old = [n for n in result if source <= n[1] < source + 4]
                 if old:
                     for n in old:
                         m = n.copy()
-                        m[1] = round((n[1] - source + a) * 12) / 12
-                        m[0] = note_id(m[1])
+                        tick = round((n[1] - source + a) * PPQ)
+                        m[1] = tick / PPQ
+                        m[0] = note_id(m[1]) if tick % (PPQ // 12) == 0 else f"upper-ppq{tick}"
                         m[3] = clamp(m[3] + q["shift"], 36, 84)
                         m[4] = clamp(m[4] + (e - energy[source // 4]) // 5, 20, 123)
                         result.append(m)

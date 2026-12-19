@@ -61,7 +61,10 @@ def run(out):
         assert notes()[-1] == (7.25, 0.75, 70), notes()
         gesture(7.97, 70, 7.72, 70)
         assert notes()[-1] == (7.25, 0.5, 70), notes()
-        event("<ButtonPress-3>", 7.4, 70)
+        with patch.object(tk.Menu, "tk_popup"):
+            event("<ButtonPress-3>", 7.4, 70)
+            assert len(notes()) == 10
+            desk.popup.invoke("删除音符")
         assert len(notes()) == 9
         for _ in range(3):
             desk.undo()

@@ -8,15 +8,15 @@
 
 ## 01　用一个音听出三种决定
 
-[试听 48 秒对照](https://raw.githubusercontent.com/SakuraEntropia/Concorde/main/docs/examples/Concorde-One-Note.mp3)　·　[原工程](../docs/examples/Concorde-Rock.concorde)　·　[完整六轨 MIDI](../docs/examples/Concorde-Rock.mid)
+[试听 48 秒对照](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/Concorde-One-Note.mp3)　·　[原工程](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/Concorde-Rock.concorde)　·　[完整六轨 MIDI](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/Concorde-Rock.mid)
 
 取工程第 5–8 小节，速度 124 BPM。副歌在片段开始后约 3.87 秒进入。每段后留约 0.26 秒空白。先听前半段，试着指出哪遍副歌最有向前走的感觉。再听后半段，找出拨弦的变化。
 
 | 版本 | 合奏起点 | 拨弦单听起点 | 唯一变化 |
 | --- | --- | --- | --- |
-| [A · 留空](../docs/examples/take-A.mid) | 00:00 | 00:24 | 拿掉副歌前的短音，其余音符保留原时值 |
-| [B · 提前](../docs/examples/take-B.mid) | 00:08 | 00:32 | 第 6 小节第四拍后半，重新弹一次 D4，恰好在副歌起点收住 |
-| [C · 同落](../docs/examples/take-C.mid) | 00:16 | 00:40 | 把 B 的 D4 后移半拍，跟副歌首拍一起响 |
+| [A · 留空](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/take-A.mid) | 00:00 | 00:24 | 拿掉副歌前的短音，其余音符保留原时值 |
+| [B · 提前](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/take-B.mid) | 00:08 | 00:32 | 第 6 小节第四拍后半，重新弹一次 D4，恰好在副歌起点收住 |
+| [C · 同落](https://raw.githubusercontent.com/SakuraEntropia/Concorde/fc8754d1f561a797e91299f2d96b91eab293b18c/docs/examples/take-C.mid) | 00:16 | 00:40 | 把 B 的 D4 后移半拍，跟副歌首拍一起响 |
 
 B 是原稿。它延续前一个拨弦的音高，MIDI 62、力度 52、长半拍，鼓在同时做过门。C 在 F 和声上加入 D，连音响关系也改变了。这个实验控制了音符编辑量，不能把差异全归给节奏。原始无损渲染中，同组版本的采样差异只出现在被改动的半拍。单轨组三倍增益，组内相同。网上试听另转为 MP3。
 

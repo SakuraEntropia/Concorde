@@ -1,0 +1,3 @@
+# These two files are verified byte-for-byte by the offline listening guide.
+apps/desktop/assets/Tide-Line.concorde text eol=lf
+docs/examples/Tide-Line-v3.concorde text eol=lf

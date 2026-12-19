@@ -5,36 +5,16 @@ import re
 import unicodedata
 
 import edit_contract as ec
+import score_checks
 from session import RequestIssue, ROLES
 from song_form import AUTO, FREE, GENRES, genre_for, named_sections
+from music_keywords import (
+    ALIASES, CURVES, PARAMETERS, RANGES, SWITCHES, TECHNIQUES, TEMPOS, TOGGLES,
+    NUMERIC_CUES, SECTION_CUES, MUTE, TEMPO_LABELS,
+)
+import music_keywords as keywords
 
 SCHEMA = "concorde.intent/1"
-RANGES = {
-    "bars": (4, 64), "bpm": (50, 190), "density": (0, 100),
-    "light": (0, 100), "space": (0, 100), "timing": (0, 100),
-}
-SWITCHES = ("legato", "pedal", "syncopation", "ornament")
-CURVES = ("渐强", "渐弱", "先扬后抑", "两次起伏")
-# Canonical technique names are also the vocabulary used by the score writers.
-TECHNIQUES = {
-    "弱起": "弱起|弱拍起奏", "三连音": "三连音|三连拍|triplets?",
-    "休止": "休止|停顿", "呼吸": "呼吸|换气",
-    "持续低音": "持续低音|低音持续", "转调": "转调", "借用": "借用",
-    "副属": "副属", "变奏": "变奏", "重复": "重复|反复",
-    "扩展": "动机扩展|增值|时值扩展", "缩减": "缩减|减值",
-    "分裂": "分裂", "逆行": "逆行|反转|reverse|retrograde",
-    "倒影": "倒影|invert", "模仿": "模仿|卡农|复调|canon|imitate",
-    "赋格": "赋格|fugue", "极简": "极简", "独奏": "独奏",
-    "追逐": "追逐|逃亡|追车", "飞行": "飞行|云层|起飞",
-    "起伏": "起伏", "爆发": "爆发|热闹|强烈|高涨", "回到": "回到|回归起点",
-}
-NUMERIC_CUES = ("enter", "exit", "muteFirst", "muteBar", "onlyFirst")
-SECTION_CUES = ("onlyIn", "enterIn", "onlyLast")
-ALIASES = {
-    "upper": "主旋律|钢琴|主奏", "lower": "副旋律|对位|回应|第二轨",
-    "keys": "和声|弦乐|和弦|键盘", "bass": "贝斯|低音|bass",
-    "pluck": "拨弦|吉他", "drums": "架子鼓|鼓组|鼓点|鼓声|鼓|drums?",
-}
 
 
 @dataclass(frozen=True)
@@ -59,6 +39,7 @@ class Intent:
     keepLead: bool = False
     singleLine: bool = False
     requireLastBar: bool = False
+    tensionWindows: tuple = ()  # (normalized bar expression, curve), omitted when empty
 
     def __post_init__(self):
         if self.genre not in GENRES[1:] or self.tension not in (None, *CURVES):
@@ -88,19 +69,31 @@ class Intent:
             or sum(n for _, n in self.sections) != self.bars
         ):
             raise RequestIssue("段落表和总小节数不一致，或段落超出范围。")
+        self.curves(self.bars or 64)
         for role, action, value in self.cues:
             if role not in ROLES or not (
                 action in NUMERIC_CUES and type(value) is int and 1 <= value <= (self.bars or 64)
                 or action in SECTION_CUES and isinstance(value, str) and len(value) <= 20
+                or action == "required" and value == ""
             ):
                 raise RequestIssue("乐器进出位置超出乐曲范围。")
             if role in self.forbidden and action not in ("muteFirst", "muteBar", "exit"):
-                raise RequestIssue("同一轨道同时要求禁用和进入。")
+                when = f"第{value}小节首次进入" if action == "enter" else "必须出现"
+                raise RequestIssue(
+                    f"{ec.TRACK_NAMES[role]}已全曲禁用，无法同时满足「{when}」。请取消禁用或移除演奏要求。"
+                )
+
+    def curves(self, bars):
+        return score_checks.curves(self.tensionWindows, bars, self.tension)
 
     def packet(self):
         data = asdict(self)
         for key in ("techniques", "forbidden", "sections", "cues"):
             data[key] = [list(v) if isinstance(v, tuple) else v for v in data[key]]
+        if self.tensionWindows:
+            data["tensionWindows"] = [list(row) for row in self.tensionWindows]
+        else:
+            del data["tensionWindows"]
         return dict(schema=SCHEMA, **data)
 
     @classmethod
@@ -108,9 +101,10 @@ class Intent:
         if not isinstance(packet, dict):
             raise RequestIssue("音乐意图需要 JSON 对象。")
         data = dict(packet)
+        data.setdefault("tensionWindows", [])
         if data.pop("schema", None) != SCHEMA or set(data) != {f.name for f in fields(cls)}:
             raise RequestIssue("无法识别音乐意图版本或字段。")
-        for key in ("techniques", "forbidden", "sections", "cues"):
+        for key in ("techniques", "forbidden", "sections", "cues", "tensionWindows"):
             if not isinstance(data[key], list):
                 raise RequestIssue("音乐意图列表格式错误。")
             if key in ("techniques", "forbidden"):
@@ -118,7 +112,7 @@ class Intent:
                     raise RequestIssue("技法和禁用轨道请使用名称。")
                 data[key] = tuple(sorted(set(data[key])))
             else:
-                size = 2 if key == "sections" else 3
+                size = 3 if key == "cues" else 2
                 if any(not isinstance(v, list) or len(v) != size for v in data[key]):
                     raise RequestIssue("段落或轨道指令格式错误。")
                 data[key] = tuple(tuple(v) for v in data[key])
@@ -153,9 +147,25 @@ class Intent:
             (n if op == "muteFirst" else n - 1 for r, op, n in self.cues
              if r == "drums" and op in ("muteFirst", "enter")), default=0
         )
+        preferences = []
+        labels = dict(genre="类型", density="密度", light="明暗", space="留白", timing="律动偏移",
+                      pedal="踏板", legato="连奏", syncopation="切分", ornament="装饰音", tension="张力")
+        for key, label in labels.items():
+            value = getattr(self, key)
+            if value not in (None, FREE):
+                if key in SWITCHES:
+                    value = "开" if value else "关"
+                preferences.append((key, f"{label} · {value}", 1, None))
+        preferences.extend(("techniques:" + name, name, 1, None) for name in self.techniques)
         return ec.Contract(
             self.bars, self.preserveFirstBars, self.forbidden, self.singleLine,
             self.keepLead, intro, self.requireLastBar,
+            sections=self.sections, cues=self.cues, preferences=tuple(preferences),
+            tensionWindows=self.tensionWindows, bpm=self.bpm,
+            requiredEntries=tuple(
+                (r, value if action == "enter" else None)
+                for r, action, value in self.cues if action in ("enter", "required")
+            ),
         )
 
     def tokens(self):
@@ -175,51 +185,30 @@ def _integer(digits):
     return ec.number(digits)
 
 
-# Each continuous control has a numeric spelling and two discrete verbal levels.
-PARAMETERS = (
-    (
-        "density", "音符密度|密度|疏密|density",
-        "密集|稠密|高密度|密度高|密一点|更密|密度偏高|音符多一点",
-        "稀疏|稀少|疏朗|低密度|密度低|疏一点|稀一点|更疏|密度偏低|音符少一点|不要太密",
-    ),
-    (
-        "light", "明暗|明亮度|亮度|light|brightness",
-        "明亮|明快|亮一点|更亮|高亮度|亮度高",
-        "暗淡|阴暗|暗色|昏暗|暗一点|更暗|低亮度|亮度低",
-    ),
-    (
-        "space", "空间感|空间|留白|space",
-        "空旷|空灵|空间感|宽广|多留白|留白多一点|留白多|留白",
-        "紧凑|紧密|少留白|留白少|空间感弱",
-    ),
-    (
-        "timing", "律动偏移|律动|微偏移|timing",
-        "人性化|微小时值|微偏移|摇摆|律动偏移",
-        "不要摇摆|不要人性化|不摇摆",
-    ),
-)
-TEMPOS = (
-    (72, "慢速|慢板|速度慢|速度偏慢|节奏缓慢|慢节奏"),
-    (108, "中速|中板|速度适中"),
-    (140, "快速|快板|速度快|速度偏快|快节奏"),
-)
-TOGGLES = (
-    ("legato", "连奏|连音奏法|legato"), ("pedal", "延音踏板|踏板|pedal"),
-    ("syncopation", "切分音?|syncopation"), ("ornament", "点缀|装饰音?"),
-)
-LABELS = "|".join(item[1] for item in PARAMETERS) + "|速度|bpm|tempo|每分钟"
+LABELS = "|".join(item[1] for item in PARAMETERS) + "|" + TEMPO_LABELS
 ASSIGN = r"(?:设为|调到|调成|为|[:=])?"
 
 
-def normalize(text):
+def normalize(text, *, structured=False):
     """Keep arrows, decimal points, signs and fractions meaningful."""
     text = unicodedata.normalize("NFKC", text).lower()
     text = re.sub(r"-\s*>|⇒|⟶", "→", text)
-    text = re.sub(r"[，,、。;；!?！？\n]+|(?<!\d)\.|\.(?!\d)", "，", text)
+    if structured:
+        # Commas can join a subject and cue. Sentence breaks never do.
+        text = re.sub(r"[。;；!?！？\n]+|(?<!\d)\.|\.(?!\d)", "。", text)
+        text = re.sub(r"[，,、]+", "，", text)
+        # User-defined section names are data, even when they look like English keywords.
+        text = "".join(part if "→" in part else _english(part) for part in re.split("([，。])", text))
+    else:
+        text = re.sub(r"[，,、。;；!?！？\n]+|(?<!\d)\.|\.(?!\d)", "，", text)
     text = re.sub(r"(?<=\d)\s+(?=\d)", "，", text)
-    text = re.sub(r"[\s‘’“”\"'《》【】]+", "", text).strip("，")
+    text = re.sub(r"[\s‘’“”\"'《》【】]+", "", text).strip("，。")
     text = re.sub(r"(\d+)bars?", r"\1小节", text)
     try:
+        text = re.sub(
+            rf"({ec.NUM})(?=[-~至到–—]第?{ec.NUM}小节)",
+            lambda m: str(_integer(m[1])), text,
+        )
         text = re.sub(
             rf"((?:一百)?{ec.NUM}|一百)(?=小节|个?半音|拍|bpm)",
             lambda m: str(_integer(m[1])), text,
@@ -247,14 +236,14 @@ def _parameters(text):
         value = _number(text, rf"(?:{alias}){ASSIGN}(-?\d+)(?!\d|小节|bpm)", name)
         if value is None:
             if re.search(low, text):
-                value = 0 if name == "timing" else 15
+                value = keywords.LEVELS[name][1]
             elif re.search(high, text):
-                value = 55 if name == "timing" else 85
+                value = keywords.LEVELS[name][0]
             if name == "density" and "紧张" in text:
-                value = max(68, value or 0)
+                value = max(keywords.BY_ID["mood.tense"].mapping[1], value or 0)
         params[name] = value
     params["bpm"] = _number(
-        text, rf"(?:bpm|速度|tempo|每分钟){ASSIGN}(-?\d+)(?!\d|小节)", "bpm"
+        text, rf"(?:{TEMPO_LABELS}){ASSIGN}(-?\d+)(?!\d|小节)", "bpm"
     )
     suffix = _number(text, r"(-?\d+)(?:bpm|拍/分钟?)", "bpm")
     if suffix is not None:
@@ -264,94 +253,205 @@ def _parameters(text):
     if params["bpm"] is None:
         params["bpm"] = next((bpm for bpm, words in TEMPOS if re.search(words, text)), None)
     for name, words in TOGGLES:
-        if re.search(rf"(?:不要|不用|不加|不|无|去掉|取消|关闭|别)(?:使用|开|加)?(?:{words})", text):
+        if re.search(rf"{keywords.NEGATION}(?:{words})", text):
             params[name] = False
         elif re.search(words, text):
             params[name] = True
-    if re.search("整拍|平直节奏", text):
+    if re.search(keywords.STRAIGHT, text):
         params["syncopation"] = False
     return params
 
 
-def _tracks(text):
+@dataclass(frozen=True)
+class TrackAction:
+    concept: str
+    role: str
+    action: str
+    scope: int | str  # one-based bar, prefix length, section name, or "" for whole song
+
+
+@dataclass(frozen=True)
+class Analysis:
+    intent: Intent
+    hits: tuple[keywords.Hit, ...]
+    actions: tuple[TrackAction, ...]
+
+
+def _tracks(text, actions=None):
     cues, banned = set(), set()
-    # Consume complete windows first. A local negative must never mute a whole track.
-    for role, alias in ALIASES.items():
-        who = f"(?:{alias})"
-        bar = r"(?:从第?|在第?|第)(\d+)小节(?:开始|起)?，?"
-        enter = "进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打"
-        leave = "退出|离开|停奏|停止|撤掉|退场"
-        mute = "(?:没有|不要|不用|不带|无|别|不|禁用|禁止|禁|去掉|去除|取消|移除|no)(?:再|用|加入|加|打|出现|有|任何)*"
-        for action, pattern in (
-            ("muteFirst", rf"前(\d+)小节，?{mute}{who}"),
-            ("muteFirst", rf"{who}前(\d+)小节(?:静音|不响|不进|不出现)"),
-            ("muteBar", rf"第(\d+)小节，?{mute}{who}"),
-            ("onlyFirst", rf"前(\d+)小节，?(?:只留|只有|只要|只用){who}"),
-            ("enter", rf"{bar}(?:让)?(?:{who}(?:{enter})|(?:{enter}){who})"),
-            ("exit", rf"{bar}(?:让)?(?:{who}(?:{leave})|(?:{leave}){who})"),
-            ("enter", rf"{who}，?{bar}(?:{enter})"),
-            ("exit", rf"{who}，?{bar}(?:{leave})"),
-        ):
+    bar = r"(?:从第?|在第?|第)(\d+)小节(?:开始|起)?，?"
+    must = r"(?<!不)(?:必须|务必)(?:要)?"
+    enter = (
+        rf"(?:{must})?(?:首次|第一次)?"
+        r"(?:进入|进来|加入|才进|进场|开始演奏|响起|开始打|才加入|加|进|打|入)"
+    )
+    leave = "退出|离开|停奏|停止|撤掉|退场"
+
+    def record(role, action, scope, phrase):
+        if action == "forbid":
+            banned.add(role)
+        else:
+            cues.add((role, action, scope))
+        if actions is not None:
+            word = re.search(ALIASES[role], phrase)[0]
+            actions.append(TrackAction(keywords.lookup(word)[0].id, role, action, scope))
+
+    def consume_windows(text, role, patterns):
+        for action, pattern in patterns:
             def consume(match):
                 n = int(match[1])
                 op = "muteFirst" if action == "muteBar" and n == 1 else action
-                cues.add((role, op, n))
+                record(role, op, n, match[0])
                 return "，"
             text = re.sub(pattern, consume, text)
-        if re.search(rf"{mute}{who}", text):
-            banned.add(role)
-        if re.search(rf"(?:开头|前奏)(?:只留|只有|只要|只用){who}", text):
-            cues.add((role, "onlyFirst", 1))
-        if re.search(rf"(?:结尾|最后|尾声)(?:只留|只有|只要|只用){who}", text):
-            cues.add((role, "onlyLast", ""))
-        for match in re.finditer(rf"{who}(?:只在|仅在)([^，]{{1,20}}?)(?:出现|演奏|响起|，|$)", text):
-            cues.add((role, "onlyIn", match[1]))
-        for match in re.finditer(rf"(?:^|，)([^，]{{1,20}}?)(?:才进|才加入|才响){who}", text):
-            cues.add((role, "enterIn", match[1]))
+        return text
+
+    def mute_range(match):
+        first, last = map(int, match.groups())
+        if not 1 <= first <= last <= 64:
+            raise RequestIssue("请按先后顺序指定 1 到 64 小节内的静音范围。")
+        # Keep the existing packet format and per-bar checks, including replay.
+        for n in range(first, last + 1):
+            record(role, "muteFirst" if n == 1 else "muteBar", n, match[0])
+        return "，"
+
+    # Bind explicit bar + instrument pairs for ALL roles before allowing a
+    # preceding instrument to supply the subject of a bare "第 N 小节进入".
+    for role, alias in ALIASES.items():
+        who = f"(?:{alias})"
+        interval = r"第?(\d+)[-~至到–—]第?(\d+)小节，?"
+        rest = r"(?:静音|留白|休止|不响|不进|不出现)"
+        text = re.sub(rf"{interval}(?:{MUTE}{who}|(?:让)?{who}{rest})", mute_range, text)
+        text = re.sub(rf"{who}{interval}{rest}", mute_range, text)
+        text = consume_windows(text, role, (
+            ("muteBar", rf"{bar}(?:让)?{who}{rest}"),
+            ("muteBar", rf"{MUTE}{bar}(?:让)?(?:{who}{enter}|{enter}{who})"),
+            ("muteBar", rf"{bar}{who}(?:不要|别|不)(?:进入|加入|进场|进|响)"),
+            ("muteFirst", rf"前(\d+)小节，?{MUTE}{who}"),
+            ("muteFirst", rf"{who}前(\d+)小节(?:静音|不响|不进|不出现)"),
+            ("muteBar", rf"第(\d+)小节，?{MUTE}{who}"),
+            ("onlyFirst", rf"前(\d+)小节，?(?:只留|只有|只要|只用){who}"),
+            ("enter", rf"{bar}(?:让)?(?:{who}{enter}|{enter}{who})"),
+            ("exit", rf"{bar}(?:让)?(?:{who}(?:{leave})|(?:{leave}){who})"),
+        ))
+    for role, alias in ALIASES.items():
+        who = f"(?:{alias})"
+        # Across a comma only a standalone subject can carry over.
+        subject = rf"(?:{who}(?:必须|务必)?|(?:^|(?<=[，。])){who}，)"
+        text = consume_windows(text, role, (
+            ("muteBar", rf"{MUTE}{subject}{bar}{enter}"),
+            ("enter", rf"{subject}{bar}{enter}"),
+            ("exit", rf"{subject}{bar}(?:{leave})"),
+        ))
+        for action, value, rule in (
+            ("forbid", "", rf"{MUTE}{who}|{who}(?:全程|全曲)?(?:禁用|禁止出现)"),
+            ("required", "", rf"(?:^|[，。+])入{who}(?=$|[，。+])|{must}(?:出现|有|加入|使用|包含|进){who}|{who}{must}(?:出现|进入|加入|发声|演奏)"),
+            ("onlyFirst", 1, rf"(?:开头|前奏)(?:只留|只有|只要|只用){who}"),
+            ("onlyLast", "", rf"(?:结尾|最后|尾声)(?:只留|只有|只要|只用){who}"),
+            ("onlyIn", None, rf"{who}(?:只在|仅在)([^，。]{{1,20}}?)(?:出现|演奏|响起|[，。]|$)"),
+            ("enterIn", None, rf"(?:^|[，。])([^，。]{{1,20}}?)(?:才进|才加入|才响){who}"),
+        ):
+            for match in re.finditer(rule, text):
+                record(role, action, match[1] if value is None else value, match[0])
+    return text, canonical_cues(cues), banned
+
+
+def canonical_cues(cues):
+    """Validate combined windows, including cues assembled by the semantic editor."""
+    cues = set(cues)
     # "首次进入" already entails silence before that bar.
-    for role, op, n in tuple(cues):
+    for role, op, n in sorted(cues):
         if op == "enter":
-            for cue in tuple(cues):
-                if cue[:2] == (role, "muteFirst"):
-                    if cue[2] >= n:
-                        raise RequestIssue("首次进入与静音范围冲突。")
+            for cue in sorted(cues):
+                if cue[0] != role:
+                    continue
+                _, other, at = cue
+                if (
+                    other == "muteFirst" and at >= n or other == "muteBar" and at == n
+                    or other == "exit" and at <= n or other == "enter" and at != n
+                ):
+                    raise RequestIssue(
+                        f"{ec.TRACK_NAMES[role]}第{n}小节首次进入与其他进出要求冲突，请调整进入或静音范围。"
+                    )
+                if other in ("muteFirst", "required"):
                     cues.remove(cue)
-    return text, tuple(sorted(cues)), banned
+    return tuple(sorted(cues))
+
+
+def _english(text):
+    """Resolve English phrases before compacting spaces between words."""
+    def convert(match):
+        word = match[0]
+        if not word.isascii() or word in ("bpm", "tempo"):
+            return word
+        item = keywords.lookup(word)[0]
+        return item.zh if item.mapping else word
+    return keywords.LEXEMES.sub(convert, text)
 
 
 def _aliases(text):
-    text = re.sub(
-        r"电影风格配乐|影视配乐|电影配乐|电影原声|电影感|电影音乐|电影|cinematic|soundtrack",
-        "配乐", text,
-    )
-    text = re.sub(r"温柔|轻柔|柔和|舒缓|安静|ballad", "抒情", text)
-    text = re.sub(r"电子舞曲|舞曲|edm|electronic|electro", "电子", text)
-    text = re.sub(r"古典音乐|classical", "古典", text)
-    text = re.sub(r"流行音乐|流行歌|pop", "流行", text)
-    text = re.sub(r"摇滚乐|rock", "摇滚", text)
-    text = re.sub(r"逐渐增强|越来越强|逐渐变强|渐渐增强", "渐强", text)
-    text = re.sub(r"逐渐减弱|越来越弱|逐渐变弱|渐渐减弱", "渐弱", text)
-    return text
+    parts = []
+    pos = 0
+    for hit in keywords.scan(text):
+        item = keywords.BY_ID[hit.id]
+        field = item.mapping[0] if item.mapping else None
+        replacement = hit.text
+        if hit.negated and (field in (*RANGES, "genre", "techniques", "tension")
+                            or item.category == "constraint"):
+            replacement = "，"
+        elif hit.negated and field in (*SWITCHES, "cues") and not re.search(
+            keywords.NEGATION + "$", text[:hit.start]
+        ):
+            replacement = "不要" + hit.text
+        elif field in ("genre", "tension") or hit.id == "mood.tense":
+            replacement = item.zh
+        parts.extend((text[pos:hit.start], replacement))
+        pos = hit.end
+    return "".join(parts) + text[pos:]
+
+
+def analyze(request, genre=AUTO, *, partial=False):
+    """Explain lexical matches and explicit track commands outside the saved packet."""
+    actions = []
+    intent = _parse(request, genre, partial, actions)
+    return Analysis(intent, tuple(keywords.scan(request)), tuple(actions))
 
 
 def parse(request, genre=AUTO, *, partial=False):
+    return _parse(request, genre, partial, None)
+
+
+CURVE_SCOPE = (rf"(?:前半段|后半段|(?:(?:前|最后|后|第){ec.NUM}|"
+               rf"第?{ec.NUM}[-~至到–—]第?{ec.NUM})小节)")
+
+
+def _parse(request, genre, partial, actions):
     """Extract independent overrides. Missing values inherit the current project."""
     if len(request) > 1000:
         raise RequestIssue("请输入 1000 字以内的音乐要求。")
-    text = normalize(request)
+    text = normalize(request, structured=True)
     if not text:
         raise RequestIssue("请输入音乐要求。")
     sections = ()
     if "→" in text:
-        line = next(part for part in text.split("，") if "→" in part)
+        line = next(part for part in re.split("[，。]", text) if "→" in part)
         rows = named_sections(line)
         sections = tuple((name, n) for name, n, _, _ in rows)
         text = text.replace(line, "，")
     text = _aliases(text)
+    scoped = []
+
+    def collect(match):
+        scoped.append((match[1], match[2]))
+        return "，"
+
+    text = re.sub(rf"({CURVE_SCOPE})，?(?:逐步|逐渐)?(" + "|".join(CURVES) + ")", collect, text)
     kind = genre_for(text, genre)
-    text, cues, banned = _tracks(text)
+    text, cues, banned = _tracks(text, actions)
     contract = ec.from_request(text)
     banned.update(contract.forbidden)
+    if "drums" in banned and re.search(keywords.ONLY_DRUMS, text):
+        raise RequestIssue("鼓组不能同时禁用和单独演奏，请取消禁鼓或移除只要鼓的要求。")
     bars = _number(
         text, r"(?<![第前后最\d])(?<!续写)(?<!再写)(?<!接着写)(?<!延长)(-?\d+)小节(?!后|内|开始|处)", "bars"
     )
@@ -365,21 +465,24 @@ def parse(request, genre=AUTO, *, partial=False):
     if partial:
         # Never resize or retime an entire song from a local selection.
         bars, sections, contract = None, (), ec.Contract()
-    tension = next((k for k in CURVES if k in text), None)
-    technique_text = text.replace(tension, "") if tension else text
+    curves = [k for k in CURVES if k in text]
+    if len(curves) > 1:
+        raise RequestIssue(f"全曲「{curves[0]}」与「{curves[1]}」冲突，请分开指定小节或取消一项。")
+    tension = curves[0] if curves else None
     techniques = {
-        name for name, pattern in TECHNIQUES.items() if re.search(pattern, technique_text)
+        item.zh for hit in keywords.scan(text)
+        if not hit.negated and (item := keywords.BY_ID[hit.id]).mapping[:1] == ("techniques",)
     }
-    if "倒影" in techniques and "动机" in text:
+    if "倒影" in techniques and re.search(r"动机[^，。]*倒影|倒影[^，。]*动机", text):
         techniques.add("动机")
-    if re.search(r"(拨弦|吉他).{0,6}(只响一次|点缀一下|只出现一次)", text):
+    if re.search(r"(拨弦|吉他)[^，。]{0,6}(只响一次|点缀一下|只出现一次)", text):
         techniques.add("拨弦单次")
     params = _parameters(text)
     if partial:
         params["bpm"] = None
     return Intent(
         genre=kind, bars=bars, sections=sections,
-        tension=tension,
+        tension=tension, tensionWindows=tuple(scoped),
         techniques=tuple(sorted(techniques)), cues=cues,
         forbidden=tuple(sorted(banned)), preserveFirstBars=contract.preserveFirstBars,
         keepLead=contract.keepLead, singleLine=contract.singleLine,
@@ -389,19 +492,19 @@ def parse(request, genre=AUTO, *, partial=False):
 
 def cloud_request(request):
     """Only replace fully covered instructions. Keep free-form creative context."""
-    text = _aliases(normalize(request))
+    text = _aliases(normalize(request, structured=True))
     text, _, _ = _tracks(text)
     for _, alias, high, low in PARAMETERS:
         text = re.sub(rf"(?:{alias}){ASSIGN}[-0-9]+%?|{high}|{low}", "", text)
     for _, words in TEMPOS:
         text = re.sub(words, "", text)
     for _, words in TOGGLES:
-        text = re.sub(rf"(?:不要|不用|不加|不|无|去掉|取消|关闭|别)?(?:使用|开|加)?(?:{words})", "", text)
+        text = re.sub(rf"(?:{keywords.NEGATION})?(?:{words})", "", text)
     known = re.sub(
         r"请|帮我|给我|为我|我想要|我想|写一首|写一段|来一首|来一段|生成|创作|制作|编写|写|首|一段|的|一首|曲子|音乐|风格"
-        r"|配乐|古典|流行|摇滚|抒情|电子|现代|总共|共计|一共|总计"
-        r"|[0-9]+小节|(?:不要|不加|禁用|无|禁|去掉|别加|no)(?:鼓组|鼓点|鼓声|鼓|drums?)|全曲|全程"
-        rf"|(?:速度|bpm|tempo|每分钟){ASSIGN}\d+(?:bpm|拍)?|\d+bpm|，"
+        rf"|{keywords.pattern(GENRES[2:])}|总共|共计|一共|总计"
+        rf"|[0-9]+小节|{MUTE}(?:{ALIASES['drums']})|全曲|全程"
+        rf"|(?:{TEMPO_LABELS}){ASSIGN}\d+(?:bpm|拍)?|\d+bpm|[，。]"
         r"|渐强|渐弱|三连音|整拍",
         "", text,
     )

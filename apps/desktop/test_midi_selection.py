@@ -106,6 +106,39 @@ class MidiSelectionTests(unittest.TestCase):
         self.assertEqual(mute.score["upper"], self.doc["upper"][1::2])
         self.assertEqual(self.doc, self.original)
 
+    def test_crescendos_respect_locks_and_coincident_notes(self):
+        for q, rising in [("渐强", True), ("Crescendo", True), ("渐弱", False),
+                          ("decrescendo", False), ("diminuendo", False),
+                          ("逐渐增强", True), ("逐渐变强", True), ("越来越弱", False)]:
+            for edit in self.pick(q + "，保留节奏和音高"):
+                a, b, c, d = edit.score["upper"]
+                self.assertEqual([b, d], self.doc["upper"][1::2])
+                self.assertEqual(c[4] > a[4], rising)
+                self.assertNotEqual(c[4], a[4])
+                self.assertEqual([a[:4], c[:4]], [n[:4] for n in self.doc["upper"][::2]])
+        for q in ("渐强后渐弱", "渐强，保留力度", "不要渐强", "不希望渐强", "别渐弱",
+                  "渐慢", "accelerando", "琶音", "不改变音高和节奏及力度，渐弱"):
+            with self.assertRaises(RequestIssue):
+                self.pick(q)
+        self.doc["keys"] = [["l", 0, 1, 60, 1, 0], ["h", 0, 1, 67, 2, 0]]
+        with self.assertRaises(RequestIssue):
+            self.pick("渐弱", role="keys")
+        self.doc["keys"].append(["r", 2, 1, 64, 1, 0])
+        for edit in self.pick("渐弱", role="keys"):
+            l, h, r = edit.score["keys"]
+            self.assertEqual(l[4], h[4])
+            self.assertGreater(l[4], r[4])
+            self.assertGreaterEqual(r[4], 1)
+
+    def test_pitch_direction_and_preservation(self):
+        for q, expected in [("下行", [68, 65, 60]), ("ascending line", [60, 65, 68])]:
+            self.doc["upper"][0][3], self.doc["upper"][2][3] = 65, 60
+            edit, = self.pick(q + "，不要改变节奏和力度", span=(0, 5))
+            self.assertEqual([n[3] for n in edit.score["upper"] if n[0] != "b"], expected)
+            self.assertEqual(edit.score["upper"][1], self.doc["upper"][1])
+        with self.assertRaises(RequestIssue):
+            self.pick("先上行再下行")
+
     def test_equal_start_order_and_overlap(self):
         self.doc["keys"] = [["lo", 1, 1, 60, 81, 0], ["hi", 1, 1, 67, 69, 0]]
         (e,) = self.pick("上移两个半音", block={"lo"}, role="keys")

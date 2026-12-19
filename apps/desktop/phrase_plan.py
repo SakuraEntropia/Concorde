@@ -1,5 +1,7 @@
 """Phrase-level composition. Source relations are musical time addresses, not display names."""
 
+from performance import PPQ
+
 
 def plan(form):
     sections = form["sections"]
@@ -221,7 +223,8 @@ def voice_lead(out, phrases, source_doc=None):
 
 
 def signature(notes, start, end):
-    return [(n[1] - start, n[2], n[3]) for n in notes if start <= n[1] < end]
+    return [(round((n[1] - start) * PPQ) / PPQ, n[2], n[3])
+            for n in notes if start <= n[1] < end]
 
 
 def inspect(doc):

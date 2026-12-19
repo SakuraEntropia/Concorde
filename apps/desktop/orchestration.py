@@ -1,11 +1,13 @@
 """A bounded planning, rendering and critique loop for entrances, exits and balance."""
 
 import re
+import score_checks
 from part_writing import one_accent
 from performance import PPQ
 from session import ROLES, RequestIssue
 
-ALIASES = {
+# Frozen for concorde.run/1 replays. Current requests use intent.cues.
+_LEGACY_ALIASES = {
     "upper": "主旋律|钢琴",
     "lower": "对位|副旋律|回应",
     "keys": "和声|弦乐|和弦",
@@ -42,50 +44,10 @@ def directives(text, form, *, intent=None):
             c[t] = value
 
     if intent is not None:
-        for role in intent.forbidden:
-            set_rule(role, 0, length, False)
-        if intent.singleLine:
-            for role in ROLES:
-                if role != "upper":
-                    set_rule(role, 0, length, False)
-        for role, action, value in intent.cues:
-            if action in ("enter", "exit", "muteFirst", "muteBar", "onlyFirst"):
-                at = (value - 1) * 4
-                if at >= length:
-                    raise RequestIssue("进出位置超出乐曲长度。")
-                if action == "enter":
-                    if at:
-                        set_rule(role, 0, at, False)
-                    set_rule(role, at, at + 4, True)
-                elif action == "exit":
-                    set_rule(role, at, length, False)
-                elif action == "muteFirst":
-                    set_rule(role, 0, at + 4, False)
-                elif action == "muteBar":
-                    set_rule(role, at, at + 4, False)
-                else:
-                    for other in ROLES:
-                        set_rule(other, 0, at + 4, other == role)
-            elif action == "onlyLast":
-                for other in ROLES:
-                    set_rule(other, length - 4, length, other == role)
-            else:
-                parts = form["sections"]
-                match = next((s for s in parts if s["name"] == value), None)
-                if not match:
-                    raise RequestIssue(f"找不到指定段落「{value}」。")
-                if action == "onlyIn":
-                    for s in parts:
-                        set_rule(role, s["startQN"], s["endQN"], s["name"] == value)
-                elif action == "enterIn":
-                    at = match["startQN"]
-                    if at:
-                        set_rule(role, 0, at, False)
-                    set_rule(role, at, at + 4, True)
-        return constraints
+        return score_checks.directives(intent.contract(), length // 4, form["sections"])
 
     # Version 1 replay keeps the original text parser.
-    for r, alias in ALIASES.items():
+    for r, alias in _LEGACY_ALIASES.items():
         who = f"(?:{alias})"
         if re.search(f"(?:不要|去掉|不用|全曲无){who}", text):
             set_rule(r, 0, length, False)

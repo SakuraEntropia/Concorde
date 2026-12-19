@@ -2,9 +2,10 @@
 
 import time
 import tkinter as tk
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cloud_panel
+import local_midi
 from main import Desk
 
 
@@ -70,8 +71,33 @@ def smoke():
         desk.tempo(12)
         root.update()
         assert "00:08" in labels() and "00:09" not in labels()
+        for provider in (local_midi.Client("v3"), Mock(local_midi=False, model="stub")):
+            cloud_panel.select_engine(desk, provider, "测试卡点配乐")
+            with patch.object(provider, "call", side_effect=AssertionError("unexpected model")) as call:
+                desk.c.focus_force()
+                root.update()
+                desk.c.event_generate("<F8>")
+                root.update()
+                panel = desk.panel_scene
+                assert panel.winfo_ismapped()
+                panel.tabs["纪录片"].invoke()
+                assert panel.analysis.time_markers == ((12.0, 5), (24.0, 9))
+                before = desk.last_run
+                panel.buttons["write"].invoke()
+                deadline = time.monotonic() + 20
+                while panel.generating and not errors and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.02)
+                root.update()
+                assert not errors and not panel.generating, errors
+                assert desk.last_run is not before and desk.last_run["model"] is None, desk.message
+                assert desk.bpm == 80 and desk.doc["drums"][0][1] == 32
+                assert not any(n[1] < 32 and n[1]+n[2] > 16 for n in desk.doc["upper"])
+                assert desk.cloud is provider and not desk.offline and not desk.turns
+                call.assert_not_called()
+                desk.undo()
         assert not errors, errors
-        print("Scene: analysis, Escape, selection, offline generation, drum cue and ruler OK")
+        print("Scene analysis, Escape, F8, offline generation, model isolation, voiceover, drum cue and ruler OK")
     finally:
         with patch("file_menu.messagebox.askyesnocancel", return_value=False):
             desk.close()
