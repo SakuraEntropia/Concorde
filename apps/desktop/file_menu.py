@@ -110,6 +110,10 @@ class FileMenu:
         menu.add_command(
             label="模型设置 · API Key…", command=lambda: cloud_panel.settings(self)
         )
+        menu.add_command(
+            label="模型建议", command=self.suggest,
+            state="normal" if self.local_model and not self.busy and not self.preview else "disabled",
+        )
         action("框选乐谱代码…", lambda: cloud_panel.score_code(self), "J")
         menu.add_command(label="选择整曲", command=self.all)
         if hasattr(self, "popup"):

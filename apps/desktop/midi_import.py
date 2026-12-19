@@ -5,6 +5,7 @@ from struct import unpack
 from pathlib import Path
 from collections import defaultdict
 import projects
+from performance import PPQ
 from session import ROLES
 from song_form import legacy
 
@@ -104,15 +105,18 @@ def read(path):
             else:
                 require(key in held, "缺少对应的起音。")
                 at, velocity = held.pop(key)
+                require(t > at, "音符长度必须大于零。")
+                start, remainder = divmod(at * PPQ, ppq)
+                end_tick, tail = divmod(t * PPQ, ppq)
                 require(
-                    t > at and not (at * 12 % ppq or t * 12 % ppq),
-                    "有音符不在 1/12 拍网格上，已取消以免改变节奏。",
+                    not (remainder or tail),
+                    f"有音符不在 1/{PPQ} 拍网格上，已取消以免改变节奏。",
                 )
                 require(36 <= p <= 84, "存在 MIDI 36–84 之外的音高。")
                 notes += 1
                 require(notes <= 6144, "超过工程可容纳的音符数。")
                 groups[tr, ch].append(
-                    [f"m{notes}", at / ppq, (t - at) / ppq, p, velocity, 0]
+                    [f"m{notes}", start / PPQ, (end_tick - start) / PPQ, p, velocity, 0]
                 )
         require(not held, "有音符未结束。")
         end = max(t, end)
@@ -133,7 +137,10 @@ def read(path):
         require(not doc[r], "多个轨道指向同一声部，无法无损合并。")
         doc[r] = rows
     for rows in deferred:
-        poly = any(a[1] + a[2] > b[1] + 1e-9 for a, b in zip(rows, rows[1:]))
+        poly = any(
+            round((a[1] + a[2]) * PPQ) > round(b[1] * PPQ)
+            for a, b in zip(rows, rows[1:])
+        )
         options = ("keys",) if poly else ("upper", "lower", "bass", "pluck", "keys")
         r = next((r for r in options if not doc[r]), None)
         require(r, "轨道数或多声部数量超出工程容量。")

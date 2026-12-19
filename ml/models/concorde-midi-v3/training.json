@@ -1,0 +1,39 @@
+{
+  "seed": 93,
+  "batch": 4,
+  "steps": 320,
+  "lr": 0.00016,
+  "modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "up_proj",
+    "down_proj",
+    "gate_proj"
+  ],
+  "rank": 8,
+  "alpha": 16,
+  "dropout": 0,
+  "source_percent": {
+    "orchestra": 100
+  },
+  "trainable": 20185088,
+  "optimizer": "AdamW-fused",
+  "base": "Qwen/Qwen2.5-7B-Instruct",
+  "model_sha256": "1d3cff8bf565fbd2de7833e6301b0f9b7641afad84aecb3ee41fc516d547ae72",
+  "tokenizer": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "manifest": "f1cc74ec8cba72b8f067fc07a0fbd5d38c136604ea46e3cec2754b8b13376d78",
+  "rules": "ee2c852061fc222230b9c05399005a0c448c3476b11bc4ba4053a4b7b378d429",
+  "script": "5ed3e2755a1d48bcbff929c9a4e58d40832bbb972564c135c2c3a5fb409a2dd8",
+  "torch": "2.5.1+cu124",
+  "transformers": "4.38.2",
+  "peft": "0.10.0",
+  "feedback_rounds": 0,
+  "precision": "bf16 + fp32 adapter",
+  "ppq": 480,
+  "sounding_tracks": [
+    10,
+    19
+  ]
+}

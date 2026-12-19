@@ -1,4 +1,5 @@
-// Integer time is exact for V1's five-decimal sixteenth units and QN triplets.
+// At 480 PPQ each native MIDI tick spans 2,500 internal ticks. The same
+// clock preserves triplets and V1's five-decimal sixteenth units (3 ticks).
 export const Q = 1_200_000;
 export const qn = t => t / Q;
 export const round = x => Math.round(x * 1e6) / 1e6;

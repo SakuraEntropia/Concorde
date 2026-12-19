@@ -1,7 +1,8 @@
-"""Credential entry with opt-in system vault. No preferences, clipboard reads or project fields."""
+"""Choose a local model, the rule engine or an explicitly enabled cloud service."""
 
 import tkinter as tk
 import vault
+import local_midi
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 from deepseek import Client, MODELS
@@ -30,45 +31,101 @@ def place(w, entry):
     entry.focus_set()
 
 
+def select_engine(desk, client, status, *, offline=False):
+    # Never forward prior local conversations when opting in to a remote model.
+    if desk.local_model and desk.cloud is not client:
+        desk.cloud.close()
+    if desk.local_model != getattr(client, "local_midi", False) or desk.offline != offline:
+        desk.turns.clear()
+        desk.turn_log.clear()
+        desk.history = ""
+    desk.offline = offline
+    desk.cloud = client
+    desk.status = status
+    desk.message = client.setup_hint() if desk.local_model and not client.ready() else ""
+    desk.draw()
+
+
 def settings(desk, parent=None, resume=None):
-    if desk.busy:
+    if desk.busy or desk.preview:
         return
     parent = parent or desk.root
     w, b = dialog(parent, "Concorde  /  模型设置")
     pool = ThreadPoolExecutor(1)
-    ttk.Label(b, text="模型设置   /   API Key", font=("", 17, "bold")).grid(sticky="w")
+    local = desk.cloud if desk.local_model else local_midi.Client()
+    remote = desk.cloud if not desk.local_model else None
+    ttk.Label(b, text="Concorde MIDI   /   本地", font=("", 16, "bold")).grid(sticky="w")
+    ttk.Label(
+        b, text="本机创作、选区改写与模型建议。无需 API Key，仅供非商业研究。\n"
+        + local.setup_hint(), wraplength=455,
+    ).grid(sticky="w", pady=8)
+    engines = ttk.Frame(b)
+    engines.grid(sticky="ew", pady=(0, 12))
+    for version in ("v3", "v2"):
+        client = local if local.version == version else local_midi.Client(version=version)
+        label = client.model + ("" if client.ready() else " · 待配置")
+        ttk.Button(
+            engines, text=label, command=lambda c=client: choose(c)
+        ).pack(side="left", padx=(0, 6))
+    ttk.Button(
+        engines, text="纯规则编配", command=lambda: choose(None)
+    ).pack(side="left")
+    ttk.Separator(b).grid(sticky="ew")
+    ttk.Label(b, text="云端作曲   /   API Key", font=("", 14, "bold")).grid(sticky="w", pady=(12, 0))
     ttk.Label(
         b,
-        text="默认只在本次会话使用。连接后由云端模型作曲。\n生成时发送指令和当前乐谱，不发送音频、插件或工程路径。每次至多四次计费请求。",
+        text="连接后改用云端。生成时发送指令、乐谱和最近对话，不发送音频、插件或工程路径。每次至多四次计费请求。",
         wraplength=455,
     ).grid(sticky="w", pady=10)
     key = ttk.Entry(b, show="●", width=48, exportselection=False)
     key.grid(sticky="ew")
     model = ttk.Combobox(b, values=("快速", "专业"), state="readonly")
-    model.current(MODELS.index(desk.cloud.model) if desk.cloud else 0)
+    model.current(MODELS.index(remote.model) if remote and remote.model in MODELS else 0)
     model.grid(sticky="ew", pady=10)
-    remember = tk.BooleanVar(value=desk.remembered)
+    remember = None
     if vault.SUPPORTED:
-        ttk.Checkbutton(
-            b, text="保存到 Mac 钥匙串，下次自动连接", variable=remember
-        ).grid(sticky="w", pady=(0, 10))
+        remember = ttk.Checkbutton(b, text="保存到 Mac 钥匙串，用于下次手动连接")
+        remember.state(["selected" if desk.remembered else "!selected"])
+        remember.grid(sticky="w", pady=(0, 10))
+        ttk.Button(b, text="使用钥匙串连接", command=lambda: saved()).grid(sticky="w", pady=(0, 8))
     status = ttk.Label(
         b,
         text=(
             "当前已连接。可输入新 Key 替换。"
-            if desk.cloud
-            else "输入 Key 后验证模型列表。"
+            if remote
+            else ("正在使用 " + local.model + "。" if desk.local_model else "输入 Key 后验证模型列表。")
         ),
     )
     status.grid(sticky="w")
     actions = ttk.Frame(b)
     actions.grid(sticky="ew", pady=(18, 0))
 
-    def finish(client):
+    def choose(client):
+        select_engine(
+            desk, client, client.model if client else "本次会话使用纯规则编配",
+            offline=client is None,
+        )
+        w.destroy()
+        if resume:
+            desk.root.after_idle(resume)
+
+    def saved():
         try:
-            if client and remember.get():
+            client = vault.access()
+        except (OSError, ValueError, TypeError):
+            client = None
+        if not client:
+            status.configure(text="未找到可用的云端凭据。")
+            return
+        remember.state(["selected"])
+        finish(client)
+
+    def finish(client):
+        keep = bool(client and remember and remember.instate(["selected"]))
+        try:
+            if keep:
                 vault.access("save", client)
-            elif desk.remembered:
+            elif desk.remembered or (not client and vault.SUPPORTED):
                 vault.access("delete")
         except OSError:
             status.configure(text="钥匙串不可用，请检查系统权限。")
@@ -76,23 +133,13 @@ def settings(desk, parent=None, resume=None):
             button.configure(state="normal")
             model.configure(state="readonly")
             return
-        desk.remembered = bool(client and remember.get())
-        desk.offline = False
-        desk.cloud = client
-        desk.status = "AI 已连接" if client else "已清除 Key"
-
-        desk.draw()
+        desk.remembered = keep
+        if client:
+            select_engine(desk, client, "云端 AI 已连接")
+        else:
+            select_engine(desk, local, "已清除 Key · " + local.model)
         w.destroy()
         if client and resume:
-            desk.root.after_idle(resume)
-
-    def offline():
-        desk.offline = True
-        desk.cloud = None
-        desk.status = "本次会话使用离线编配"
-        desk.draw()
-        w.destroy()
-        if resume:
             desk.root.after_idle(resume)
 
     def verify():
@@ -100,7 +147,7 @@ def settings(desk, parent=None, resume=None):
             return
         try:
             client = Client(
-                key.get().strip() or (desk.cloud.key if desk.cloud else ""),
+                key.get().strip() or getattr(remote, "key", ""),
                 MODELS[model.current()],
             )
         except RequestIssue as e:
@@ -135,7 +182,6 @@ def settings(desk, parent=None, resume=None):
     ttk.Button(actions, text="清除并断开", command=lambda: finish(None)).pack(
         side="left"
     )
-    ttk.Button(actions, text="仅离线", command=offline).pack(side="left", padx=6)
     button = ttk.Button(actions, text="验证并连接", command=verify)
     button.pack(side="right")
     ttk.Button(actions, text="取消", command=w.destroy).pack(side="right", padx=8)
@@ -215,17 +261,17 @@ def score_code(desk):
     label = ttk.Label(b, text="例如　把选中的音改成一句轻一点的回答。")
     label.grid(sticky="w")
 
-    def submit():
+    def submit(suggest=False):
         if not desk.cloud:
             settings(desk, w)
             if not desk.cloud:
                 return
-        if not code.tag_ranges("sel") or not prompt.get().strip():
-            label.configure(text="请框选乐谱并填写修改要求。")
+        if not code.tag_ranges("sel") or (not suggest and not prompt.get().strip()):
+            label.configure(text="请框选乐谱。" if suggest else "请框选乐谱并填写修改要求。")
             return
         lo = int(code.index("sel.first").split(".")[0]) - 1
         hi = int(code.index("sel.last -1c").split(".")[0])
-        rows = [n for n in notes[lo:hi] if n[0] not in locked]
+        rows = [n for n in notes[lo:hi] if n[0] not in locked and not n[5]]
         if not rows:
             label.configure(text="选区内没有可修改的音符。")
             return
@@ -236,11 +282,13 @@ def score_code(desk):
             int(-(-max(n[1] + n[2] for n in rows) // 1)),
         )
         bounds = (min(n[1] for n in rows), max(n[1] + n[2] for n in rows))
-        desk.send(value, block=({n[0] for n in rows}, bounds))
+        desk.send(value, block=({n[0] for n in rows}, bounds), suggest=suggest)
 
     actions = ttk.Frame(b)
     actions.grid(sticky="ew", pady=(9, 0))
     ttk.Button(actions, text="取消", command=w.destroy).pack(side="left")
+    if desk.local_model:
+        ttk.Button(actions, text="模型建议", command=lambda: submit(True)).pack(side="left", padx=8)
     ttk.Button(actions, text="只改选中代码  ↵", command=submit).pack(side="right")
     prompt.bind("<Return>", lambda e: submit())
     place(w, code)
@@ -253,9 +301,7 @@ def autoconnect(desk, show=False):
         desk.status = "无法读取钥匙串，请重新连接"
         client = None
     if client:
-        desk.cloud = client
         desk.remembered = True
-        desk.status = "AI 作曲 · 已载入凭证"
-        desk.draw()
+        select_engine(desk, client, "云端作曲 · 已载入凭证")
     elif show:
         settings(desk)

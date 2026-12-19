@@ -1,6 +1,6 @@
 # 音乐模型实验
 
-这里包含关系保持诊断和[本地 MIDI 配乐 LoRA 实验](midi/README.md)。[Concorde MIDI v2](models/concorde-midi-v2/README.md) 提供适配器、校验值与评测摘要。基座、训练窗口、完整日志和优化器状态保存在本地。设计依据见[总体架构第五节](../docs/architecture.md)。
+桌面端默认支持 [Concorde MIDI v3 · 7B](models/concorde-midi-v3/README.md)，输入为 480 PPQ 多轨音符。这里包含关系保持诊断和[本地 MIDI 配乐 LoRA 实验](midi/README.md)。[Concorde MIDI v2](models/concorde-midi-v2/README.md) 提供适配器、校验值与评测摘要。基座、训练窗口、完整日志和优化器状态保存在本地。设计依据见[总体架构第五节](../docs/architecture.md)。
 
 从根目录运行 **npm run eval**。将 [context.json](configs/context.json) 中的候选换成模型返回的 MIDI 音高数组后，可用 node ml/evaluation/context.mjs 文件名 评测。每个候选分别比较调中心相对位置、原始有向音程和当前和弦中的功能。例子把大三度和小三度归为三音，和弦之外的音不推定功能。不可评价的维度返回 null。仅用于控制变量实验，不评价整曲质量。
 

@@ -16,6 +16,7 @@ def children(w):
         yield from children(item)
 
 
+@patch("cloud_panel.vault.SUPPORTED", False)
 def smoke():
     root = tk.Tk()
     fail = []
@@ -40,8 +41,8 @@ def smoke():
         root.update()
 
     try:
-        assert not desk.offline and not desk.cloud
-        desk.send("只测试连接界面")
+        assert not desk.offline and desk.local_model
+        panel.settings(desk)
         assert not desk.busy
         key = get(lambda x: isinstance(x, ttk.Entry) and x.cget("show") == "●")
         key.insert(0, "unit-test-dummy")
@@ -51,11 +52,11 @@ def smoke():
             key = get(lambda x: isinstance(x, ttk.Entry) and x.cget("show") == "●")
             key.insert(0, "unit-test-dummy")
             btn("验证并连接")
-            wait(lambda: desk.cloud is not None)
+            wait(lambda: desk.cloud is not None and not desk.local_model)
         assert "unit-test-dummy" not in str(desk.snapshot())
         panel.settings(desk)
         btn("清除并断开")
-        assert desk.cloud is None
+        assert desk.local_model
         desk.new_file()
         assert not any(desk.doc[r] for r in ROLES)
         assert not desk.entry.get("1.0", "end-1c")
@@ -185,8 +186,8 @@ def smoke():
             desk.new_file()
         before = desk.snapshot()
         desk.entry.insert("1.0", "八小节电影配乐，速度120，密度高，连奏，前三小节无鼓")
-        desk.file_menu()
-        desk.popup.unpost()
+        with patch("tkinter.Menu.tk_popup"):
+            desk.file_menu()
         desk.popup.invoke("解析音乐意图…")
         density = get(lambda x: x.winfo_name() == "density")
         assert density.get() == "85"

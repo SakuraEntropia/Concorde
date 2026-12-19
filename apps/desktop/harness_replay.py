@@ -10,6 +10,7 @@ import threading
 from assistant_engine import compose
 import deepseek
 import intent as musical
+import local_midi
 import mixing
 import projects
 from session import RequestIssue, ROLES
@@ -41,9 +42,9 @@ class _Recorder:
         self._client = client
         self.calls = []
 
-    def call(self, payload):
+    def call(self, payload, **runtime):
         request = deepcopy(payload)
-        response = self._client.call(payload)
+        response = self._client.call(payload, **runtime)
         self.calls.append(dict(request=request, response=deepcopy(response)))
         return response
 
@@ -54,7 +55,7 @@ class _Playback:
         self.calls = calls
         self.index = 0
 
-    def call(self, payload):
+    def call(self, payload, **runtime):
         step = self.index + 1
         if self.index == len(self.calls):
             raise ReplayError(f"缺少第 {step} 轮模型响应。")
@@ -78,6 +79,10 @@ def _execute(client, inputs, cancel, progress):
         edit = compose(
             *args, bool(control), control=control, genre=genre, intent=intent, legacy=legacy
         )
+    elif inputs.get("engine") == local_midi.ENGINE:
+        import midi_composer
+
+        edit = midi_composer.generate(client, inputs, intent, cancel, progress)
     else:
         edit = deepseek.generate(
             client,
@@ -93,7 +98,8 @@ def _execute(client, inputs, cancel, progress):
             intent=intent,
             legacy=legacy,
         )
-    if not control and block is None:
+    local_selection = inputs.get("suggest") and any(doc[r] for r in ROLES)
+    if not control and block is None and not local_selection:
         edit.score["mix"] = mixing.plan(edit.score, getattr(edit, "plan", {}).get("mix"))
     elif "mix" in doc:
         edit.score["mix"] = deepcopy(doc["mix"])
@@ -144,13 +150,17 @@ def record(
     *,
     intent=None,
     previous=None,
+    suggest=False,
 ):
-    """Return the proposed Edit and a detached, JSON-safe run. None means local."""
+    """Return an Edit and a detached run. None selects the rule-only composer."""
+    local = getattr(client, "local_midi", False)
+    if suggest and not local:
+        raise RequestIssue("请先选择本地 Concorde MIDI 模型。")
     if client is None and block is not None:
         raise RequestIssue("局部改写需要连接 AI")
     recorder = _Recorder(client) if client is not None else None
-    instruments = deepseek.instrument_catalog(control, block) if recorder else {}
-    partial = bool(control) or block is not None
+    instruments = deepseek.instrument_catalog(control, block) if recorder and not local else {}
+    partial = bool(control) or block is not None or (suggest and any(doc[r] for r in ROLES))
     if partial and intent is not None:
         raise RequestIssue("单独调节音乐意图只适用于整曲创作。")
     intent = intent or musical.parse(request, AUTO if partial else genre, partial=partial)
@@ -163,7 +173,7 @@ def record(
         doc=deepcopy(doc),
         # Freeze the actual provider instruction too. Replay must not depend on
         # changes to the alias dictionary or on parsing the user's prompt again.
-        request=musical.cloud_request(request) if recorder and not partial else request,
+        request=musical.cloud_request(request) if recorder and not local and not partial else request,
         prompt=request,
         intent=intent.packet(),
         role=role,
@@ -173,9 +183,11 @@ def record(
         genre=genre,
         bpm=bpm,
         block=None if block is None else sorted(block),
-        history=deepcopy(history) if recorder else [],
+        history=deepcopy(history) if recorder and not local else [],
         instruments={str(i): name for i, name in instruments.items()},
     )
+    if local:
+        inputs.update(engine=local_midi.ENGINE, suggest=bool(suggest))
     edit = _execute(recorder, inputs, cancel or threading.Event(), progress)
     run = dict(
         schema=SCHEMA,
@@ -219,6 +231,13 @@ def _check(run):
     if ("intent" in data) != (run["schema"] == SCHEMA):
         raise ReplayError("音乐意图与生成记录版本不一致。")
     _project(data, data["doc"])
+    local = data.get("engine") == local_midi.ENGINE
+    if local:
+        if (run["model"] not in tuple(local_midi.MODELS.values()) or run["schema"] != SCHEMA
+                or type(data.get("suggest")) is not bool):
+            raise ReplayError("本地 MIDI 模型记录不兼容。")
+    elif "engine" in data or "suggest" in data:
+        raise ReplayError("无法识别生成引擎。")
     a, b = data["span"]
     block = data["block"]
     if block is not None and not (
@@ -237,7 +256,7 @@ def _check(run):
         and isinstance(run["kept"], list)
         and set(run["kept"]) <= set(ROLES)
         and isinstance(run["calls"], list)
-        and len(run["calls"]) <= 4
+        and len(run["calls"]) <= (64 if local else 4)
     ):
         raise ReplayError("生成记录的输入或轮次无效。")
     if run["model"] is None:

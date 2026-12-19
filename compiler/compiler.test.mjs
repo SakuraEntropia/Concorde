@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {Q,importClip,event,readEvents} from './score.mjs';
 import {analyze,describe,chord,clearance} from './features.mjs';
 import {compilePair} from './pair.mjs';
@@ -77,6 +79,50 @@ test('integer triplet clock, duplicate ID rejection and invalid input',()=>{
   const r=raw();
   r.events[0][3]=0;
   assert.throws(()=>importClip(r),/SYS-001/);
+});
+
+test('all 480 native MIDI positions survive at both ends of a 64-bar score',()=>{
+  const starts=[0,255].flatMap(beat=>Array.from({length:480},(_,i)=>beat*480+i));
+  const rows=starts.map(t=>['n'+t,t/480,1/480,65,80,0]);
+  const notes=readEvents(JSON.parse(JSON.stringify(rows)),'lead',256*Q,new Set());
+  assert.deepEqual(notes.map(event),rows);
+  assert.equal(notes.at(-1).end,256*Q);
+  assert.equal(notes.reduce((sum,n)=>sum+(n.end-n.at),0),2*Q);
+  // V1 sixteenth-based microtiming must not be rounded to the MIDI grid.
+  const clip=importClip({...raw(),events:[[3,0.00001,72,4,95,0,0]]});
+  assert.equal(event(clip.parts.lead[0])[1],0.00001/4);
+});
+
+function viaNode(script,args,lines) {
+  const path=fileURLToPath(new URL(script,import.meta.url));
+  const input=lines.map(line=>JSON.stringify(line)).join('\n')+'\n';
+  const result=spawnSync(process.execPath,[path,...args],{input,encoding:'utf8',timeout:10000,windowsHide:true});
+  assert.ifError(result.error);
+  assert.equal(result.status,0,result.stderr);
+  return result.stdout.trim();
+}
+
+test('desktop JSON loop and compiler CLI retain one-tick attacks and half-open releases',()=>{
+  const lower=[['a',478/480,1/480,60,85,0],['b',479/480,1/480,61,85,0]];
+  const upper=[['u',479/480,1/480,68,88,0]];
+  const doc={upper,lower,lengthQN:16};
+  const messages=[{role:'user',content:doc}];
+  const reply=viaNode('../apps/desktop/score_loop.mjs',[],[messages,{kind:'accept'}]);
+  const [step,done]=reply.split(/\r?\n/).map(s=>JSON.parse(s));
+  assert.deepEqual(step.messages,messages);
+  assert.equal(done.kind,'completed');
+  const pair=JSON.parse(viaNode('./cli.mjs',['pair','-'],[step.messages[0].content]));
+  assert.deepEqual(pair.lower,lower);
+  assert.deepEqual(pair.facts.vertical.map(s=>[s.lower,s.atQN,s.endQN]),[['b',479/480,1]]);
+  const packet={lengthQN:16,parts:{upper,lower:pair.lower},
+    theory:{enabled:['harmony','orchestration'],instruments:{lower:{voices:1}},
+      chords:[[0,479/480,'C:maj'],[479/480,16,'Db:maj']]}};
+  const review=JSON.parse(viaNode('./cli.mjs',['analyze','-'],[packet]));
+  assert.equal(review.features.orchestration.lower.maxActive,1);
+  assert.deepEqual(review.features.harmony.events.filter(n=>n.role==='lower')
+    .map(n=>[n.id,n.atQN,n.endQN,n.label]),[
+    ['a',478/480,479/480,'C:maj'],['b',479/480,1,'Db:maj']
+  ]);
 });
 
 test('tie and rounding do not create a new attack, chords have no forced contour',()=>{

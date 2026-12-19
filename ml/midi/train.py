@@ -21,6 +21,7 @@ from peft import LoraConfig, PeftModel, get_peft_model
 
 LOCAL = Path(".concorde-local")
 BASE = LOCAL / "Qwen2.5-1.5B-Instruct"
+LARGE = LOCAL / "Qwen2.5-7B-Instruct"
 DATA = LOCAL / "score-data"
 RUN = Path("ml/runs/cinematic")
 WEIGHTS = {"commu": 68, "tanner": 12, "original": 10, "POP909": 5, "Groove": 4, "BabySlakh": 1}
@@ -36,13 +37,34 @@ def digest(path):
 
 
 def prefix(prompt):
-    return (f"<|im_start|>system\n{SYSTEM}<|im_end|>\n"
+    system = SYSTEM
+    if '"ppq"' in prompt and json.loads(prompt).get("ppq") == 480:
+        system = SYSTEM.replace("12 ticks", "480 ticks").replace(
+            "role,start", "track,start") + " Track indexes refer to tracks=[source index,GM program], 128=drums."
+    return (f"<|im_start|>system\n{system}<|im_end|>\n"
             f"<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n")
 
 
-def load_base():
-    tokenizer = AutoTokenizer.from_pretrained(BASE, local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained(BASE, local_files_only=True,
+def base_hash(folder):
+    if folder == BASE:
+        return digest(folder/"model.safetensors")
+    from fetch_7b import FILES
+    hashes = {}
+    for name, (_, expected) in sorted(FILES.items()):
+        if name in ("README.md", "LICENSE", "configuration.json"):
+            continue
+        actual = digest(folder/name)
+        if actual != expected:
+            raise ValueError("Wrong 7B base file: " + name)
+        if name.startswith("model"):
+            hashes[name] = actual
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
+def load_base(folder=BASE):
+    tokenizer = AutoTokenizer.from_pretrained(folder, local_files_only=True)
+    model = AutoModelForCausalLM.from_pretrained(folder, local_files_only=True,
+        use_safetensors=True, low_cpu_mem_usage=True,
         torch_dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda")
     model.config.use_cache = False
     return model, tokenizer
@@ -92,7 +114,8 @@ def evaluation_set(rows, seed):
     out = []
     rng = random.Random(seed)
     for source, limit in (("commu",48), ("tanner",16), ("original",12), ("POP909",8), ("Groove",8),
-                          ("commu_more",24), ("maestro",12), ("game",12)):
+                          ("commu_more",24), ("maestro",12), ("game",12),
+                          ("orchestra",48)):
         subset = [r for r in rows if r["source"] == source]
         rng.shuffle(subset)
         out.extend(subset[:limit])
@@ -172,6 +195,7 @@ def restore_adapter(base, checkpoint, trainable):
 
 def run():
     p = argparse.ArgumentParser()
+    p.add_argument("--large", action="store_true", help="Train a fresh 7B rank-8 adapter")
     p.add_argument("--steps",type=int,default=1000)
     p.add_argument("--batch",type=int,default=6)
     p.add_argument("--seed",type=int,default=42)
@@ -192,12 +216,17 @@ def run():
     if not torch.cuda.is_bf16_supported():
         raise RuntimeError("Use a BF16-capable CUDA GPU")
     print("Loading", torch.cuda.get_device_name(), flush=True)
-    base, tok = load_base()
+    folder = LARGE if args.large else BASE
+    rank = 8 if args.large else 16
+    model_hash = base_hash(folder)
+    base, tok = load_base(folder)
     if args.resume or args.parent:
         model = restore_adapter(base,args.resume or args.parent,True)
     else:
-        model = get_peft_model(base,LoraConfig(task_type="CAUSAL_LM",r=16,lora_alpha=32,
+        model = get_peft_model(base,LoraConfig(task_type="CAUSAL_LM",r=rank,lora_alpha=2*rank,
                                               target_modules=MODULES,lora_dropout=0.0,bias="none"))
+    if args.large:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant":False})
     for name, param in model.named_parameters():
         if param.requires_grad:
             assert "lora_" in name
@@ -208,16 +237,20 @@ def run():
     data = args.data
     manifest = json.loads((data/"manifest.json").read_text(encoding="utf8"))
     weights = manifest.get("weights",WEIGHTS)
+    if args.large and weights != {"orchestra":100}:
+        raise ValueError("Use the 10-19 sounding track corpus from orchestral.py")
     for split,h in manifest["partitions"].items():
         if digest(data/f"{split}.jsonl") != h:
             raise ValueError(f"Wrong data digest: {split}")
     cfg = dict(seed=args.seed, batch=args.batch, steps=args.steps, lr=args.lr, modules=MODULES,
-               rank=16, alpha=32, dropout=0, source_percent=weights, trainable=sum(p.numel() for p in params),
-               optimizer="AdamW-fused", base="Qwen/Qwen2.5-1.5B-Instruct",
-               model_sha256=digest(BASE/"model.safetensors"), tokenizer=digest(BASE/"tokenizer.json"),
+               rank=rank, alpha=2*rank, dropout=0, source_percent=weights, trainable=sum(p.numel() for p in params),
+               optimizer="AdamW-fused", base="Qwen/"+folder.name,
+               model_sha256=model_hash, tokenizer=digest(folder/"tokenizer.json"),
                manifest=digest(data/"manifest.json"), rules=digest(Path("datasets/rules.json")),
                script=digest(Path(__file__)), torch=torch.__version__, transformers=transformers.__version__,
                peft=peft.__version__, feedback_rounds=0, precision="bf16 + fp32 adapter")
+    if args.large:
+        cfg.update(ppq=480, sounding_tracks=[10,19])
     offset = 0
     if args.parent:
         info = json.loads((args.parent/"verified.json").read_text())
@@ -232,8 +265,16 @@ def run():
             raise ValueError("Resume configuration mismatch")
     else:
         write(out/"config.json",cfg)
-    selected = sample(records("train",data), args.steps*args.batch, args.seed,weights)
-    valid = encode(tok,evaluation_set(records("validation",data),args.seed))
+    rows, held = records("train", data), records("validation", data)
+    if args.large:
+        if not held or {r["family"] for r in rows} & {r["family"] for r in held}:
+            raise ValueError("Missing or overlapping held-out works")
+        for row in rows + held:
+            q = json.loads(row["prompt"])
+            if q.get("ppq") != 480 or not 10 <= len(q["tracks"]) <= 19:
+                raise ValueError("Expected native 480 PPQ multi-track data")
+    selected = sample(rows, args.steps*args.batch, args.seed, weights)
+    valid = encode(tok,evaluation_set(held,args.seed))
     train = encode(tok,selected)
     # Length buckets in small randomized blocks. No truncation, no cross-example packing.
     batches = []
@@ -273,11 +314,19 @@ def run():
         factor = min(step/warmup, .55+.45*math.cos(math.pi*max(0,step-warmup)/max(1,args.steps-warmup)))
         optim.param_groups[0]["lr"] = args.lr * factor
         optim.zero_grad(set_to_none=True)
-        loss, n = forward(model,batch,tok.pad_token_id)
-        loss.backward()
+        # Dense polyphonic windows have more supervised tokens than the lead.
+        # Split oversized batches without changing the per-token objective.
+        width = max(len(row[0]) for row in batch)
+        micro = max(1, 3200 // width) if args.large else len(batch)
+        n = sum(len(row[0])-row[1] for row in batch)
+        batch_loss = 0
+        for j in range(0, len(batch), micro):
+            loss, size = forward(model,batch[j:j+micro],tok.pad_token_id)
+            (loss * (size / n)).backward()
+            batch_loss += loss.item()*size
         grad = torch.nn.utils.clip_grad_norm_(params,1.0,error_if_nonfinite=True)
         optim.step()
-        sum_loss += loss.item()*n
+        sum_loss += batch_loss
         count += n
         if step in (1,5) or step%10==0 or step==args.steps:
             log(step=step, train_nll=round(sum_loss/count,5), lr=round(args.lr*factor,8),

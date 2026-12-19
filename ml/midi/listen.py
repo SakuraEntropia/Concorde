@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import random
 
-from train import (BASE, DATA, digest, encode, evaluate, load_base,
+from train import (BASE, LARGE, base_hash, DATA, digest, encode, evaluate, load_base,
                    prefix, records, restore_adapter, torch, write)
 from transformers import GenerationConfig
 import preview
@@ -30,9 +30,10 @@ def load(path):
         raise ValueError("adapter checksum")
     config = path/"training.json" if (path/"training.json").is_file() else path.parent/"config.json"
     cfg = json.loads(config.read_text(encoding="utf8"))
-    if digest(BASE/"model.safetensors") != cfg["model_sha256"] or digest(BASE/"tokenizer.json") != cfg["tokenizer"]:
+    folder = LARGE if cfg["base"] == "Qwen/"+LARGE.name else BASE
+    if base_hash(folder) != cfg["model_sha256"] or digest(folder/"tokenizer.json") != cfg["tokenizer"]:
         raise ValueError("base/tokenizer checksum")
-    base,tok = load_base()
+    base,tok = load_base(folder)
     tok.padding_side = "left"
     return restore_adapter(base,path,False).eval(), tok
 

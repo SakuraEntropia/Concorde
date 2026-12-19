@@ -1,6 +1,8 @@
 # Concorde 本地 MIDI 配乐 LoRA
 
-这个实验接在 [Intent → Program → 检查 → 试听](../../docs/architecture.md) 这段链路。模型接收结构化条件，返回 JSON 音符操作。受信代码决定可写轨、时间和音域，候选通过检查后才会导出为新文件。实验没有更改桌面端默认模型、云端设置或任何现有工程。
+桌面版的 480 PPQ 模型见 [v3 安装、训练与十轨实例](../models/concorde-midi-v3/README.md)。以下是旧版 v2 的独立实验。
+
+这个实验接在 [Intent → Program → 检查 → 试听](../../docs/architecture.md) 这段链路。模型接收结构化条件，返回 JSON 音符操作。受信代码决定可写轨、时间和音域，候选通过检查后才会导出为新文件。命令行实验独立导出文件。
 
 ## 在本机试听
 

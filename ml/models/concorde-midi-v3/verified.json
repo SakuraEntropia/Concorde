@@ -1,0 +1,11 @@
+{
+  "step": 320,
+  "sha256": "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e",
+  "validation": {
+    "orchestra": {
+      "nll": 0.304575,
+      "tokens": 6906,
+      "examples": 48
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 import array, functools, math, random, struct, subprocess, sys, wave
 from session import ROLES
-from performance import played, pedal_events
+from performance import PPQ, played, pedal_events
 
 try:
     import numpy as np
@@ -163,12 +163,12 @@ def midi(path, doc, bpm, rack=None):
         return tag + struct.pack(">I", len(data)) + data
 
     roles = [r for r in ROLES if r in doc]
-    total = doc["lengthQN"] * 480
-    buf = chunk(b"MThd", struct.pack(">HHH", 1, 1 + len(roles), 480))
+    total = doc["lengthQN"] * PPQ
+    buf = chunk(b"MThd", struct.pack(">HHH", 1, 1 + len(roles), PPQ))
     tempo = bytearray([0, 255, 81, 3]) + round(60_000_000 / bpm).to_bytes(3, "big")
     last = 0
     for part in doc.get("sections", []):
-        tick = part["startQN"] * 480
+        tick = part["startQN"] * PPQ
         name = part["name"].encode("utf8")
         tempo.extend(vlq(tick - last) + bytes([255, 6]) + vlq(len(name)) + name)
         last = tick
@@ -181,11 +181,13 @@ def midi(path, doc, bpm, rack=None):
         if pc is not None:
             body.extend([0, 192 + ch, pc])
         events = [
-            (round(t * 480), 176 + ch, 64, value) for t, value in pedal_events(doc, r)
+            (round(t * PPQ), 176 + ch, 64, value) for t, value in pedal_events(doc, r)
         ]
         for _, at, d, p, v, _ in played(doc, r):
-            events.append((round(at * 480), 144 + ch, p, v))
-            events.append((round((at + d) * 480), 128 + ch, p, 0))
+            start = round(at * PPQ)
+            stop = min(total, max(start + 1, round((at + d) * PPQ)))
+            events.append((start, 144 + ch, p, v))
+            events.append((stop, 128 + ch, p, 0))
         last = 0
         # Release before retrigger. Merge overlapping unisons until the last release.
         held = {}

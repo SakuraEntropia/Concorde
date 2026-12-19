@@ -29,7 +29,8 @@ def smoke():
     assert not any(m.doc[r] for r in ROLES) and set(m.doc["harmony"]) == {"N"}
     assert not m.dirty and not m.entry.get("1.0", "end-1c") and m.title == "未命名"
     m.open_example()
-    m.offline = True
+    import cloud_panel
+    cloud_panel.select_engine(m, None, "纯规则编配", offline=True)
     root.update()
 
     def wait():

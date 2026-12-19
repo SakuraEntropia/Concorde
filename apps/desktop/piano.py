@@ -3,11 +3,13 @@
 from copy import deepcopy
 from uuid import uuid4
 from pathlib import Path
+import sys
 import wave
 import audio
 import orchestra
 import plugin_host
 from session import ROLES
+from performance import PPQ
 from viewport import clamp
 from deepseek import validate
 
@@ -26,12 +28,37 @@ MOTIF = [
 ]
 
 
+def _fine(event):
+    # Tk maps Option to Mod2 on macOS and uses a separate Alt bit on Windows.
+    mask = 0x10 if sys.platform == "darwin" else 0x20008
+    return bool(getattr(event, "state", 0) & mask)
+
+
 class Piano:
     def piano_pitch(self, y):
         return clamp(self.hi - int((y - self.top) / self.rh), self.lo, self.hi)
 
     def piano_beat(self, x):
         return self.roll.left + (x - self.left) / self.cell
+
+    def note_at(self, at, pitch):
+        # A one-tick note is often narrower than a pixel. Match the visible mark
+        # when no note covers the pointer at its exact musical position.
+        near = None
+        distance = 2.5
+        for n in self.doc[ROLES[self.role]]:
+            if n[3] != pitch:
+                continue
+            if n[1] <= at < n[1] + n[2]:
+                return n
+            dx = abs((at - n[1]) * self.cell - 1)
+            if (
+                n[2] * self.cell < 3
+                and dx < distance
+                and self.roll.left <= n[1] < self.roll.right
+            ):
+                near, distance = n, dx
+        return near
 
     def sound_note(self, pitch):
         if self.running:
@@ -95,7 +122,8 @@ class Piano:
             kind = "stretch" if self.stretch_edge(n, at) else "move"
             note = n.copy()
         else:
-            t = clamp(int(at * 4) / 4, 0, self.doc["lengthQN"] - 0.25)
+            grid = PPQ if _fine(e) else 4
+            t = clamp(int(at * grid) / grid, 0, self.doc["lengthQN"] - 1 / grid)
             note = [
                 "n" + uuid4().hex,
                 t,
@@ -114,16 +142,18 @@ class Piano:
     def proposal_note(self, e):
         kind, n, x, y = self.drag
         item = n.copy()
-        L = self.doc["lengthQN"]
+        end = self.doc["lengthQN"] * PPQ
+        at, duration = round(n[1] * PPQ), round(n[2] * PPQ)
+        step = 1 if _fine(e) else PPQ // 4
+        delta = round((e.x - x) * PPQ / (self.cell * step)) * step
         if kind == "move":
-            item[1] = clamp(n[1] + round((e.x - x) * 4 / self.cell) / 4, 0, L - n[2])
+            item[1] = clamp(at + delta, 0, end - duration) / PPQ
             item[3] = clamp(n[3] + round((y - e.y) / self.rh), 36, 84)
         elif kind == "stretch":
-            item[2] = clamp(n[2] + round((e.x - x) * 4 / self.cell) / 4, 0.25, L - n[1])
-        elif abs(e.x - x) > 3:
-            item[2] = clamp(
-                round((self.piano_beat(e.x) - n[1]) * 4) / 4, 0.25, L - n[1]
-            )
+            item[2] = clamp(duration + delta, 1, end - at) / PPQ
+        elif abs(e.x - x) > (0 if _fine(e) else 3):
+            ticks = round((self.piano_beat(e.x) * PPQ - at) / step) * step
+            item[2] = clamp(ticks, step, end - at) / PPQ
         return item
 
     def ghost_note(self, e):
@@ -148,22 +178,50 @@ class Piano:
         self.c.delete("ghost")
         if item == n and kind != "draw":
             return
+        self.apply_note(n, item)
+
+    def nudge_note(self, delta, stretch=False):
+        if not self.sel or self.preview or self.busy or self.inline or self.drag:
+            return
+        n = next((n for n in self.doc[ROLES[self.role]] if n[0] == self.sel), None)
+        if not n:
+            return
+        item = n.copy()
+        field = 2 if stretch else 1
+        item[field] = (round(n[field] * PPQ) + delta) / PPQ
+        end = round((item[1] + item[2]) * PPQ)
+        if item[1] >= 0 and item[2] > 0 and end <= self.doc["lengthQN"] * PPQ:
+            self.apply_note(n, item)
+        return "break"
+
+    def apply_note(self, n, item):
         if self.locked(item[0]) and item[3] != n[3]:
             self.status = "音高已锁定"
             self.draw()
             return
         d = deepcopy(self.doc)
         r = ROLES[self.role]
-        notes = [x for x in d[r] if x[0] != item[0]]
+        start = round(item[1] * PPQ)
+        duration = round(item[2] * PPQ)
         if any(
-            x[3] == item[3] and x[1] < item[1] + item[2] and item[1] < x[1] + x[2]
-            for x in notes
+            x[0] != item[0]
+            and x[3] == item[3]
+            and round(x[1] * PPQ) < start + duration
+            and start < round((x[1] + x[2]) * PPQ)
+            for x in d[r]
         ):
             self.status = "同音重叠，请缩短或移动"
             self.sel = None
             self.draw()
             return
-        d[r] = sorted(notes + [item], key=lambda x: x[1])
+        # Replace in place so a duration nudge preserves simultaneous note order.
+        for i, current in enumerate(d[r]):
+            if current[0] == item[0]:
+                d[r][i] = item
+                break
+        else:
+            d[r].append(item)
+        d[r].sort(key=lambda x: x[1])
         try:
             validate(d)
         except ValueError:
@@ -174,7 +232,7 @@ class Piano:
         if item[3] != n[3]:
             self.sound_note(item[3])
         self.commit(
-            d, f"第 {item[1]+1:g} 拍  ·  长 {item[2]:g} 拍  ·  Shift 拖选后改写"
+            d, f"起点 {start} ticks · 时长 {duration} ticks · ← → 微调，Shift 调时长"
         )
 
     def erase_event(self, event=None):
@@ -190,10 +248,8 @@ class Piano:
                 return
             t = self.piano_beat(event.x)
             p = self.piano_pitch(event.y)
-            self.sel = next(
-                (n[0] for n in self.doc[role] if n[1] <= t < n[1] + n[2] and n[3] == p),
-                None,
-            )
+            hit = self.note_at(t, p)
+            self.sel = hit[0] if hit else None
         if not self.sel:
             return
         if any(l["id"] == self.sel for l in self.doc["locks"]):

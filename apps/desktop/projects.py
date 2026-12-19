@@ -10,6 +10,7 @@ from arrangement import CHORDS
 from song_form import legacy, GENRES
 from session import ROLES
 from plugin_host import validate_rack
+from performance import PPQ
 
 SCHEMA = "concorde.project/1"
 LIMIT = 48_000_000
@@ -136,22 +137,23 @@ def validate(data):
                 all(
                     type(x) in (float, int)
                     and 0 <= x <= length
-                    and abs(x * 12 - round(x * 12)) < 1e-8
+                    and abs(x * PPQ - round(x * PPQ)) < 1e-6
                     for x in (t, d)
                 )
             )
+            at, duration = round(t * PPQ), round(d * PPQ)
             require(
-                prior <= t
-                and 0 < d <= length
-                and round((t + d) * 12) <= length * 12
+                prior <= at
+                and duration > 0
+                and at + duration <= length * PPQ
                 and integer(p, 36, 84)
                 and integer(v, 1, 127)
                 and integer(tie, 0, 0)
             )
-            ends = [end for end in ends if end > round(t * 12)]
+            ends = [end for end in ends if end > at]
             require(len(ends) < (8 if r in ("keys", "drums") else 1))
-            ends.append(round((t + d) * 12))
-            prior = t
+            ends.append(at + duration)
+            prior = at
             notes[ident] = event
     locks = doc["locks"]
     require(isinstance(locks, list) and len(locks) <= 2 * len(notes))

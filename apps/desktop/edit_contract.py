@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, asdict, replace
 from copy import deepcopy
 from fractions import Fraction
+from performance import PPQ
 from session import ROLES
 
 NUM = r"[0-9零一二两三四五六七八九十]+"
@@ -25,18 +26,22 @@ def time_qn(x):
         raise ValueError("time in quarter notes")
     try:
         y = float(Fraction(x)) if isinstance(x, str) else x
-    except (ZeroDivisionError, ValueError):
+    except (ZeroDivisionError, ValueError, OverflowError):
         raise ValueError("invalid time fraction") from None
-    if not 0 <= y <= 256 or abs(round(y * 12) - y * 12) > 0.00001:
-        raise ValueError("grid: use multiples of 1/12 beat")
-    return round(y * 12) / 12
+    # Preserve decimal approximations of triplets accepted by older projects.
+    if not 0 <= y <= 256 or abs(round(y * PPQ) - y * PPQ) > 0.0004:
+        raise ValueError(f"grid: use multiples of 1/{PPQ} beat")
+    return round(y * PPQ) / PPQ
 
 
 def event(row):
     t, d, p, v = row
     if type(p) != int or type(v) != int or not 36 <= p <= 84 or not 1 <= v <= 127:
         raise ValueError("pitch 36..84, velocity 1..127")
-    return [time_qn(t), time_qn(d), p, v]
+    duration = time_qn(d)
+    if not duration:
+        raise ValueError("duration must be positive")
+    return [time_qn(t), duration, p, v]
 
 
 @dataclass(frozen=True)
@@ -210,9 +215,11 @@ def last_delay(doc, role, span, ids, text):
         raise ValueError("locked event")
     if not a <= n[1] < n[1] + n[2] + 0.5 <= b + 1e-9:
         raise ValueError("not enough room in selection")
-    n[1] += 0.5
+    start, duration = round(n[1] * PPQ) + PPQ // 2, round(n[2] * PPQ)
+    n[1] = start / PPQ
     if any(
-        x is not n and x[3] == n[3] and x[1] < n[1] + n[2] and n[1] < x[1] + x[2]
+        x is not n and x[3] == n[3] and round(x[1] * PPQ) < start + duration
+        and start < round((x[1] + x[2]) * PPQ)
         for x in result[role]
     ):
         raise ValueError("overlap")

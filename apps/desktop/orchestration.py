@@ -2,6 +2,7 @@
 
 import re
 from part_writing import one_accent
+from performance import PPQ
 from session import ROLES, RequestIssue
 
 ALIASES = {
@@ -270,7 +271,7 @@ def materialize(notes, mask):
     for n in notes:
         t, d = n[1:3]
         start = t
-        stop = round((t + d) * 12) / 12
+        stop = round((t + d) * PPQ) / PPQ
         while start < stop and not mask[int(start)]:
             start = int(start) + 1
         if start >= stop:
@@ -279,7 +280,7 @@ def materialize(notes, mask):
         while end < stop and mask[int(end)]:
             end = min(stop, int(end) + 1)
         note = n.copy()
-        note[1], note[2] = start, round((end - start) * 12) / 12
+        note[1], note[2] = start, round((end - start) * PPQ) / PPQ
         if start != t:
             note[0] += f"-in{start}"
         if start and not mask[int(start) - 1]:

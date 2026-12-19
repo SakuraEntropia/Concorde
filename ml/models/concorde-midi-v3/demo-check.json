@@ -1,0 +1,172 @@
+{
+  "source": "Freedoom 0.13.0 DM22, \"Red Foot\" by Kevin \"Velvetic\" Martins and Simone Alauk",
+  "model": "Concorde MIDI v3 · 7B",
+  "adapter_sha256": "a9550419df793dd2cbbc75bc38fc639fdb56c1a17b0b4323630cbc4a4d4a177e",
+  "original_sha256": "97eb31c8259e7fa43d70b257e8b506e351556f0b1a1e96fb791739e0820b3000",
+  "modified_sha256": "daea96e8b4e0e7fcea07208530988916f4833adada47f7e54afa996c9821fd7d",
+  "ppq": 480,
+  "bars_inclusive": [
+    25,
+    28
+  ],
+  "sounding_tracks": 10,
+  "protected_tracks": [
+    0,
+    2,
+    3,
+    4,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "permitted_attacks": 63,
+  "verified_messages": 15306,
+  "unchanged_timing": true,
+  "changed_attacks": 9,
+  "track_changes": {
+    "5": 9
+  },
+  "pitch_changes": 9,
+  "velocity_changes": 0,
+  "source_notice": "Copyright © 2001-2024\nContributors to the Freedoom project.  All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n  * Redistributions of source code must retain the above copyright\n    notice, this list of conditions and the following disclaimer.\n  * Redistributions in binary form must reproduce the above copyright\n    notice, this list of conditions and the following disclaimer in the\n    documentation and/or other materials provided with the distribution.\n  * Neither the name of the Freedoom project nor the names of its\n    contributors may be used to endorse or promote products derived from\n    this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS\nIS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER\nOR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,\nEXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,\nPROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\nFor a list of contributors to the Freedoom project, see the file\nCREDITS.\n",
+  "constraints": "Open hats: velocity only. Clean guitar: weak-beat dynamics and neighbouring notes. Require a different pickup at tick 1320 of bars 25 and 27.",
+  "changes": [
+    {
+      "track": 5,
+      "attack_event": 174,
+      "release_event": 175,
+      "at": 47400,
+      "duration": 120,
+      "before": [
+        63,
+        95
+      ],
+      "after": [
+        65,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 190,
+      "release_event": 191,
+      "at": 48360,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 198,
+      "release_event": 199,
+      "at": 48840,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 206,
+      "release_event": 207,
+      "at": 49320,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 214,
+      "release_event": 215,
+      "at": 49800,
+      "duration": 120,
+      "before": [
+        66,
+        95
+      ],
+      "after": [
+        65,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 238,
+      "release_event": 239,
+      "at": 51240,
+      "duration": 120,
+      "before": [
+        63,
+        95
+      ],
+      "after": [
+        61,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 254,
+      "release_event": 255,
+      "at": 52200,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 262,
+      "release_event": 263,
+      "at": 52680,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    },
+    {
+      "track": 5,
+      "attack_event": 270,
+      "release_event": 271,
+      "at": 53160,
+      "duration": 120,
+      "before": [
+        65,
+        95
+      ],
+      "after": [
+        63,
+        95
+      ]
+    }
+  ]
+}

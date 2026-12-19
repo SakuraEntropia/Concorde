@@ -1,0 +1,46 @@
+{
+  "train_windows": 49160,
+  "train_works": 36,
+  "validation_windows": 8484,
+  "validation_works": 7,
+  "sampled_windows": 1280,
+  "unique_sampled_windows": 1280,
+  "validation": [
+    {
+      "step": 0,
+      "nll": 0.678189,
+      "tokens": 6906,
+      "examples": 48
+    },
+    {
+      "step": 25,
+      "nll": 0.363561,
+      "tokens": 6906,
+      "examples": 48
+    },
+    {
+      "step": 80,
+      "nll": 0.330044,
+      "tokens": 6906,
+      "examples": 48
+    },
+    {
+      "step": 160,
+      "nll": 0.316935,
+      "tokens": 6906,
+      "examples": 48
+    },
+    {
+      "step": 240,
+      "nll": 0.305908,
+      "tokens": 6906,
+      "examples": 48
+    },
+    {
+      "step": 320,
+      "nll": 0.304575,
+      "tokens": 6906,
+      "examples": 48
+    }
+  ]
+}
