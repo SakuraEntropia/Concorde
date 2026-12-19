@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Concorde</title>
+  <desc id="desc">A white Concorde climbs across a circular piano keyboard on a rounded midnight tile.</desc>
+  <defs>
+    <linearGradient id="tile" x2=".78" y2="1">
+      <stop stop-color="#203954"/><stop offset="1" stop-color="#090f21"/>
+    </linearGradient>
+    <linearGradient id="disc" x1=".25" x2=".66" y2="1">
+      <stop stop-color="#a6ffe2"/><stop offset=".5" stop-color="#53dbca"/><stop offset="1" stop-color="#388dce"/>
+    </linearGradient>
+    <linearGradient id="wing" x1=".5" x2=".55" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#a7c4e8"/>
+    </linearGradient>
+    <clipPath id="circle"><circle cx="256" cy="256" r="174"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="113" fill="url(#tile)"/>
+  <g clip-path="url(#circle)">
+    <circle cx="256" cy="256" r="174" fill="url(#disc)"/>
+    <g stroke="#101e34" stroke-width="6">
+      <path d="M130 65V442M180 65V442M230 65V442M280 65V442M330 65V442M380 65V442"/>
+    </g>
+    <path fill="#101e34" d="M116 70h28v147q0 5-5 5h-18q-5 0-5-5ZM166 60h28v147q0 5-5 5h-18q-5 0-5-5ZM266 55h28v147q0 5-5 5h-18q-5 0-5-5ZM316 60h28v147q0 5-5 5h-18q-5 0-5-5ZM366 65h28v147q0 5-5 5h-18q-5 0-5-5Z"/>
+  </g>
+  <g transform="translate(254 257) rotate(-32)">
+    <g fill="#101e34" stroke="#101e34" stroke-width="21" stroke-linejoin="round">
+      <path d="M-220-2l35-9-31-69h22l82 62h226q39 0 65 9l72 10-79 8-73 7Q12 30-50 84l-64 44-18-56-37-2-5-38 45 1-27-18Z"/>
+    </g>
+    <path fill="#fff" d="M-197-7l-20-74h21l88 65 63 3-54 12Z"/>
+    <path fill="#7de3c2" d="M-205-70h6l57 45-53-24Z"/>
+    <path fill="#f8fdff" d="M-222-2l57-11q27-5 78-5H111q35 0 61 8 32 6 80 11L164 9 88 15l-202 3-49-6Z"/>
+    <path fill="url(#wing)" d="M-148 8L132 5Q51 17 4 53q-30 24-68 47l-50 28-9-70Z"/>
+    <path fill="#7192b9" d="M-147 9L83 6q-112 9-202 42Z"/>
+    <path fill="#13243c" d="M-167 33l110-9-13 29-90 10Z"/>
+    <path fill="#d8e8ff" d="M-164 37l90-8-5 10-87 9ZM-168 54l86-10-6 10-82 11Z"/>
+    <path d="M-116-5H115" stroke="#172a45" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/>
+    <path fill="#101e34" d="M135-12q22 1 36 6l-20 2h-16Z"/>
+  </g>
+</svg>
