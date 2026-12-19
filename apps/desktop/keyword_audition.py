@@ -66,6 +66,18 @@ class Player:
         self.cache.clear()  # Desk removes the temporary directory after shutdown.
 
     def play(self, clip, label, notify):
+        self._play(self._render, clip, self.desk.bpm, BEATS, label, notify)
+
+    def play_score(self, doc, bpm, notify):
+        # Use the same local transport without caching whole songs or loading plugins.
+        def render(song, tempo):
+            path = self.directory / "program.wav"
+            audio.render(path, song, tempo, [False] * len(ROLES))
+            return path
+
+        self._play(render, doc, bpm, doc["lengthQN"], "音乐程序", notify)
+
+    def _play(self, render, material, bpm, beats, label, notify):
         self.stop()
         desk = self.desk
         if desk.closed or desk.running:
@@ -82,10 +94,9 @@ class Player:
             except (OSError, RuntimeError):
                 notify("请检查音频设备。", False)
                 return
-        bpm = desk.bpm
         self.notify = notify
         notify(f"准备{label}…", True)
-        job = self.job = self.pool.submit(self._render, clip, bpm)
+        job = self.job = self.pool.submit(render, material, bpm)
 
         def poll():
             if self.job is not job:
@@ -98,7 +109,7 @@ class Player:
                 try:
                     path = job.result()
                 except Exception:
-                    self.stop("示例渲染失败，请重试。")
+                    self.stop("渲染失败，请重试。")
                     return
                 try:
                     self.output.start(path, False)
@@ -106,7 +117,7 @@ class Player:
                     self.stop("无法播放，请检查音频设备。")
                     return
                 self.playing = True
-                self.end = time.monotonic() + BEATS * 60 / bpm
+                self.end = time.monotonic() + beats * 60 / bpm
                 notify(f"{label}播放中 · {bpm} BPM", True)
             if self.playing:
                 process = self.output.player

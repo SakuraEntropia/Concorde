@@ -12,6 +12,7 @@ import intent_panel
 import keyword_audition
 from keyword_examples import EXAMPLES
 import music_keywords as kw
+import program_panel
 import semantic_intent as sem
 import suggestions
 from session import RequestIssue
@@ -288,7 +289,9 @@ class Composer:
         self.summary.pack(fill="x", expand=True)
         footer = row(7)
         button(footer, "12 项参数", self.parameters)
+        button(footer, "音乐程序", lambda: program_panel.open_program(self))
         self.confirm = button(footer, "按确认意图生成", self.generate, "Keep")
+        self.confirm.configure(width=5)
         self.reset()
 
     @property
