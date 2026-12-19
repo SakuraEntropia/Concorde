@@ -15,7 +15,8 @@ for (const [cmd,...flags] of commands) {
     const result=spawnSync(cmd,[...flags,'-m','pip','install','--only-binary=:all:','--upgrade','--target',target,'-r',deps],{stdio:'inherit'});
     process.exit(result.status??1);
   }
-  const app=spawnSync(cmd,[...flags,main],{stdio:'inherit'});
+  const args=process.argv.includes('--scene') ? ['--scene'] : [];
+  const app=spawnSync(cmd,[...flags,main,...args],{stdio:'inherit'});
   process.exit(app.status??1);
 }
 console.error('Install Python 3.10+ with Tk support. Check with python -m tkinter.');
