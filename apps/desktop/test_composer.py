@@ -71,9 +71,12 @@ class ComposerTests(unittest.TestCase):
 
     def test_scalar_edit_uses_only_its_own_part_of_a_combined_clause(self):
         doc = composer.analyze("8小节配乐，密度40连奏，速度90")
+        self.assertEqual(sum(i.decision.status == "accepted" for i in doc.items), 5)
         for item in doc.items:
             text = composer.edit_text(item.value)
-            self.assertEqual(doc.decide(item.ref, "edit", text).compile(), doc.compile())
+            # Editing a pending suggestion also accepts it. Compare the same decision.
+            expected = doc.decide(item.ref, "accept") if item.decision.status == "pending" else doc
+            self.assertEqual(doc.decide(item.ref, "edit", text).compile(), expected.compile())
         bars = find(doc, "form.length")
         result = doc.decide(bars.ref, "edit", "6小节").compile()
         self.assertEqual(result.intent.bars, 6)

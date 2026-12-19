@@ -1,6 +1,9 @@
 """Whole-song keyword draft for the existing Tk Composer."""
 
 from dataclasses import replace
+from queue import SimpleQueue
+import threading
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -8,35 +11,31 @@ import cloud_panel
 import intent_panel
 import music_keywords as kw
 import semantic_intent as sem
+import suggestions
 from session import RequestIssue
 
-GROUPS = (
-    ("我的要求", ("explicit", "manual", "legacy")),
-    ("推断", ("inferred",)),
-    ("可选建议 · 本地规则", ("ai",)),
-    ("待确认", ("unresolved",)),
-)
+ANALYSIS_TIMEOUT = 30
 STATUS = {"accepted": "采纳", "pending": "待选", "rejected": "拒绝"}
 PANEL, UP, TEXT, MUTED, MINT, RED = (
     "#1b1d21", "#272a31", "#edf0f6", "#b6bdc9", "#7de3c2", "#ff8998"
 )
 
 
-def analyze(raw, previous=None, genre=kw.AUTO):
-    """Keep project locks even if their original clause disappears."""
-    concepts = {h.id for h in kw.scan(raw) if not h.negated}
-    suggest = "scene.rain" in concepts and "texture.arpeggio" not in concepts
-    doc = sem.analyze(raw, previous=previous, suggestions=("分解和弦",) if suggest else ())
+def analyze(raw, previous=None, genre=kw.AUTO, project=None):
+    """Reconcile user decisions before offering any new candidates."""
+    doc = sem.analyze(raw, previous=previous)
     if previous:
         refs = {i.ref for i in doc.items}
-        keep = tuple(i for i in previous.items if i.decision.locked and i.ref not in refs)
+        keep = tuple(i for i in previous.items if i.ref not in refs and (
+            i.decision.locked or i.decision.status == "rejected"
+            or i.source in suggestions.SOURCES and i.decision.status == "accepted" and previous.raw == raw))
         doc = replace(doc, items=doc.items + keep)
     if genre not in (kw.AUTO, kw.FREE) and not any(
         "genre" in i.value.parameters and (i.source != "inferred" or i.decision.locked)
         for i in doc.items
     ):
         doc = doc.with_values({"genre": genre})
-    return doc
+    return suggestions.local(doc, project or {})
 
 
 def search(query, category=None):
@@ -189,6 +188,9 @@ class Composer:
         self.doc = None
         self.visible = False
         self.rows = {}
+        self.request = None
+        self.slots = threading.BoundedSemaphore(2)
+        desk.entry.bind("<<Modified>>", self.input_changed, add="+")
         self.open_button = ttk.Button(desk.root, style="Drop.TButton", command=self.open)
         self.open_button.bind("<Return>", lambda e: self.open())
         self.frame = f = tk.Frame(desk.root, bg=PANEL, padx=12, pady=8)
@@ -213,9 +215,19 @@ class Composer:
         button(head, "收起", self.hide)
         self.input_area = row(1)
         self.input_area.configure(height=58)
-        tools = row(2)
+        controls = row(2)
+        tools = tk.Frame(controls, bg=PANEL)
+        tools.pack(fill="x")
         button(tools, "重新分析 · 本地", self.analyze)
         button(tools, "＋ 添加关键词", lambda: self.edit(False))
+        ideas = tk.Frame(controls, bg=PANEL)
+        ideas.pack(fill="x", pady=(4, 0))
+        self.cloud_button = button(ideas, "云端分析", self.cloud_analysis)
+        self.cloud_button.bind("<Enter>", lambda e: self.help.configure(
+            text="云端分析每次请求一次，可能计费。发送描述、草稿决定和段落等摘要，不发音符。"))
+        self.cloud_button.bind("<Leave>", self.selected)
+        self.more = button(ideas, "本地换一组", self.rotate)
+        button(ideas, "批量预览", self.batch)
         table = row(3)
         table.grid_configure(sticky="nsew")
         style = ttk.Style(f)
@@ -275,6 +287,7 @@ class Composer:
         if d.busy or d.preview or d.control or d.pending_block:
             self.visible = False
         if not self.visible:
+            self.stop_request()
             self.frame.place_forget()
             return False
         for w in (d.seed_button, d.example_button, d.transcript, d.scroll_chat, d.submit):
@@ -306,6 +319,8 @@ class Composer:
         self.desk.draw()
 
     def reset(self):
+        self.stop_request()
+        self.set_source(False)
         self.doc = None
         self.visible = False
         self.rows.clear()
@@ -325,13 +340,143 @@ class Composer:
         self.hide()
 
     def analyze(self):
+        self.stop_request()
         try:
-            doc = analyze(self.raw, self.doc, self.desk.genre)
+            doc = analyze(self.raw, self.doc, self.desk.genre, self.project())
         except RequestIssue as exc:
             self.report(str(exc), True)
             self.desk.entry.focus_set()
             return
+        self.set_source(False)
         self.update(doc)
+
+    def set_source(self, cloud):
+        self.cloud_mode = cloud
+        self.more.configure(text="云端换一组" if cloud else "本地换一组")
+
+    def project(self):
+        d = self.desk
+        return suggestions.summary(d.doc, d.head, d.bpm)
+
+    def input_changed(self, event):
+        if event.widget.edit_modified():
+            event.widget.edit_modified(False)
+            if self.request:
+                self.stop_request()
+                self.report("输入已更改，已取消分析。请重新分析。")
+
+    def stop_request(self):
+        if self.request:
+            self.request = None
+            self.cloud_button.configure(text="云端分析")
+
+    def rotate(self):
+        if not self.ready():
+            return
+        if self.cloud_mode:
+            self.cloud_analysis(change=True)
+            return
+        self.stop_request()
+        doc = suggestions.local(self.doc, self.project(), change=True)
+        if suggestions.pending(doc):
+            self.update(doc, suggestions.pending(doc)[0].ref)
+        else:
+            self.report("没有更多适用的本地建议，已保留当前选择。")
+
+    def cloud_analysis(self, change=False):
+        if self.request:
+            self.stop_request()
+            if not change:
+                self.report("已取消分析。已发送的请求可能计费。")
+                return
+        client = self.desk.cloud
+        if not client or self.desk.offline:
+            self.report("未连接模型。可选「重新分析 · 本地」，或在文件菜单连接模型。", True)
+            return
+        project = self.project()
+        original = self.doc
+        try:
+            doc = (original if original and original.raw == self.raw else
+                   analyze(self.raw, original, self.desk.genre, project))
+            doc.compile()
+        except RequestIssue as exc:
+            self.report(str(exc), True)
+            return
+        slots = self.slots
+        if not slots.acquire(blocking=False):
+            self.report("之前的请求尚未结束，请稍后再试或选择本地分析。", True)
+            return
+        self.request = replies = SimpleQueue()
+        deadline = time.monotonic() + ANALYSIS_TIMEOUT
+        self.cloud_button.configure(text="取消分析")
+        self.report("正在分析语义与创作方向… 已发送的请求可能计费。")
+
+        def work():
+            try:
+                result = client.call(suggestions.payload(client, doc, project, change))
+                replies.put((suggestions.decode(doc, result, change), ""))
+            except TimeoutError:
+                replies.put((None, "云端分析超时。"))
+            except Exception:
+                # Provider errors can include credentials or raw user content.
+                replies.put((None, "云端连接失败或没有有效的新建议。"))
+            finally:
+                slots.release()
+
+        def poll():
+            if self.request is not replies:
+                return
+            if (self.raw != doc.raw or self.doc is not original or self.desk.cloud is not client
+                    or self.desk.offline or self.project() != project):
+                self.stop_request()
+                self.report("输入、工程或模型已更改，请重新分析。")
+                return
+            if time.monotonic() >= deadline:
+                updated, error = None, "云端分析超时。"
+            elif replies.empty():
+                self.desk.root.after(50, poll)
+                return
+            else:
+                updated, error = replies.get()
+            self.stop_request()
+            if error:
+                self.report(error + "已保留选择。可点「重新分析 · 本地」。", True)
+                return
+            self.set_source(True)
+            self.update(updated, suggestions.pending(updated)[0].ref)
+
+        threading.Thread(target=work, daemon=True).start()
+        self.desk.root.after(50, poll)
+
+    def batch(self):
+        if not self.ready():
+            return
+        self.stop_request()
+        original = self.doc
+        updated, changes = suggestions.preview(original)
+        if not changes:
+            self.report("没有可批量采用的建议。")
+            return
+        w, box = cloud_panel.dialog(self.desk.root, "Concorde  /  批量预览")
+        skipped = len(suggestions.pending(original)) - len(changes)
+        ttk.Label(box, text=f"将采纳 {len(changes)} 项，已过滤 {skipped} 项。仅更新草稿。").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        for n, item in enumerate(changes, 1):
+            v = item.value
+            title = intent_panel.describe(v.controls) or v.text
+            ttk.Label(box, text=f"＋ {title}　·　{support(v)}　·　{suggestions.SOURCES[item.source]}").grid(
+                row=n, column=0, columnspan=2, sticky="w", pady=2)
+
+        def apply():
+            w.destroy()
+            if self.doc is original and self.ready():
+                self.update(updated, changes[0].ref)
+
+        cancel = ttk.Button(box, text="取消", command=w.destroy)
+        cancel.grid(row=len(changes)+1, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(box, text="确认批量采用", command=apply).grid(
+            row=len(changes)+1, column=1, sticky="e", pady=(12, 0))
+        cloud_panel.place(w, cancel)
 
     def report(self, text, error=False):
         self.summary.configure(state="normal", fg=RED if error else TEXT)
@@ -340,17 +485,33 @@ class Composer:
         self.summary.configure(state="disabled")
 
     def update(self, doc, ref=None):
+        self.stop_request()
         self.doc = doc
         tree = self.tree
         ref = ref or tree.focus()
         self.rows = {i.ref: i for i in doc.items}
         tree.delete(*tree.get_children())
-        for title, sources in GROUPS:
-            items = [i for i in doc.items if i.source in sources]
+        pending = suggestions.pending(doc)
+        groups = (
+            ("我的要求", [i for i in doc.items if i.source in ("explicit", "manual", "legacy")]),
+            ("已处理建议", [i for i in doc.items if i.source in suggestions.SOURCES and i not in pending]),
+            ("创作建议", pending),
+            ("待确认", [i for i in doc.items if i.source == "unresolved"]),
+        )
+        for title, items in groups:
             group = tree.insert("", "end", text=title, open=True, tags=("group",),
                                 values=("", len(items)))
+            sections = {}
             for i in items:
                 v, d = i.value, i.decision
+                parent = group
+                if items is pending:
+                    category = v.concept.split(".")[0]
+                    heading = next((k for k, cats in suggestions.GROUPS.items() if category in cats),
+                                   "配器与风格")
+                    if heading not in sections:
+                        sections[heading] = tree.insert(group, "end", text=heading, open=True, tags=("group",))
+                    parent = sections[heading]
                 kind = {kw.DIRECT: "参数", kw.UNSUPPORTED: "不支持",
                         kw.REFERENCE: "部分" if v.parameters else "仅参考"}[v.support]
                 label = v.text
@@ -360,7 +521,9 @@ class Composer:
                         word = kw.BY_ID.get(v.concept)
                         if word:
                             label = word.zh + " · " + label
-                tree.insert(group, "end", iid=i.ref, text=label, tags=(d.status,),
+                if i.source in suggestions.SOURCES:
+                    label = suggestions.SOURCES[i.source] + " · " + label
+                tree.insert(parent, "end", iid=i.ref, text=label, tags=(d.status,),
                             values=("已锁" if d.locked else STATUS[d.status], kind))
         if self.rows:
             if ref not in self.rows:
@@ -405,6 +568,11 @@ class Composer:
         meaning = word.explanation if word else intent_panel.describe(v.controls) or "未识别的描述"
         if v.support == kw.REFERENCE and v.parameters:
             meaning = "仅保证和声轨出现，渐入时间和方式供模型参考。"
+        if item.source in suggestions.SOURCES:
+            origin = suggestions.SOURCES[item.source]
+            quote = "关联原文「" + item.evidence + "」" if item.evidence else "无直接引文"
+            self.help.configure(text=f"{origin} · {support(v)} · {quote}\n{item.reason or meaning}")
+            return
         evidence = "手动添加" if item.source == "manual" else "依据"
         self.help.configure(text=f"{support(v)} · {meaning}\n{evidence}　{item.evidence}")
 
@@ -418,7 +586,11 @@ class Composer:
         if action == "lock" and item.decision.locked:
             action = "unlock"
         try:
-            if action == "delete":
+            if action == "accept" and item in suggestions.pending(self.doc):
+                doc, changes = suggestions.preview(self.doc, (item,))
+                if not changes:
+                    raise RequestIssue("该建议重复、已禁用或与当前选择冲突。")
+            elif action == "delete":
                 if item.decision.locked:
                     raise RequestIssue("请先解锁该项。")
                 doc = replace(self.doc, items=tuple(i for i in self.doc.items if i != item))

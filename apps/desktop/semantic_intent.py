@@ -13,8 +13,8 @@ from session import RequestIssue, ROLES
 
 SCHEMA = "concorde.intent/2"
 DEFAULT = intent.Intent().packet()
-SOURCES = ("explicit", "inferred", "ai", "unresolved", "manual", "legacy")
-PENDING = ("inferred", "ai", "unresolved")
+SOURCES = ("explicit", "inferred", "local", "ai", "unresolved", "manual", "legacy")
+PENDING = ("inferred", "local", "ai", "unresolved")
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,7 @@ class Item:
     evidence: str
     original: Value
     decision: Decision
+    reason: str = ""  # Display only, never part of identity or generation.
 
     @property
     def value(self):
@@ -78,6 +79,7 @@ class Item:
     def packet(self):
         d = self.decision
         return dict(ref=self.ref, source=self.source, evidence=self.evidence,
+                    **({"reason": self.reason} if self.reason else {}),
                     original=self.original.packet(),
                     decision=dict(status=d.status, locked=d.locked,
                                   edit=d.edit.packet() if d.edit else None))
@@ -86,12 +88,13 @@ class Item:
     def read(cls, data):
         d = data["decision"]
         if (data["source"] not in SOURCES or not isinstance(data["evidence"], str)
+                or not isinstance(data.get("reason", ""), str)
                 or d["status"] not in ("accepted", "pending", "rejected")
                 or type(d["locked"]) is not bool):
             raise RequestIssue("无效的来源或用户决定。")
         edit = Value.read(d["edit"]) if d["edit"] is not None else None
         item = cls(data["source"], data["evidence"], Value.read(data["original"]),
-                   Decision(d["status"], d["locked"], edit))
+                   Decision(d["status"], d["locked"], edit), data.get("reason", ""))
         if item.packet() != data:
             raise RequestIssue("语义引用或字段不一致。")
         return item
@@ -147,6 +150,10 @@ class Document:
             d = _item(item.source, item.evidence, item.original).decision
         elif action == "edit":
             values = list(_values(text))
+            # A technique such as 变奏 can imply a genre. Editing it must not
+            # also adopt that inferred genre or replace a confirmed style.
+            if any(v.controls.techniques for v in values):
+                values = [v for v in values if v.concept != "genre" or v.controls.genre == kw.FREE]
             if len(values) != 1:
                 raise RequestIssue("一次只能修改一项要求。")
             d = Decision("accepted", edit=values[0])
