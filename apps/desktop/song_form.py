@@ -2,18 +2,26 @@
 
 import re
 from session import RequestIssue
-
-AUTO = "自动识别"
-FREE = "不限定类型"
-GENRES = (AUTO, FREE, "古典", "现代", "配乐", "摇滚", "流行", "电子", "抒情")
+from music_keywords import AUTO, FREE, GENRES, STYLE_HINTS, lookup
 
 
-# Each entry describes a musical function, a duration in bars and a dynamic target.
-def genre_for(text, choice):
+def genre_for(text, choice, *, legacy=False):
     if choice not in GENRES:
         raise RequestIssue("请重新选择音乐类型。")
     if choice != AUTO:
         return choice
+    if legacy:
+        # run/1 recordings predate the distinction between piano and ballad.
+        return _legacy_genre(text)
+    text = text.casefold()
+    for kind, hints in STYLE_HINTS:
+        names = lookup(kind)[0].names if kind != FREE else (FREE,)
+        if any(w.casefold() in text for w in (*names, *hints)):
+            return kind
+    return FREE
+
+
+def _legacy_genre(text):
     for kind, words in [
         (FREE, ("自由形式", "无类型", "不限定", "自由曲式")),
         ("古典", ("古典", "奏鸣", "赋格", "变奏", "classical")),
@@ -186,7 +194,7 @@ def section_roles(names):
 
 def generate(text, choice, seed, *, intent=None):
     if intent is None:
-        genre = genre_for(text, choice)
+        genre = genre_for(text, choice, legacy=True)
         explicit = named_sections(text)
         total = re.search(
             r"(?<![第0-9])(\d+)\s*小节(?!进入|退出|加入|才进|进来|停奏)", text

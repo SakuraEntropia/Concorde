@@ -4,7 +4,8 @@ import re
 from part_writing import one_accent
 from session import ROLES, RequestIssue
 
-ALIASES = {
+# Frozen for concorde.run/1 replays. Current requests use intent.cues.
+_LEGACY_ALIASES = {
     "upper": "主旋律|钢琴",
     "lower": "对位|副旋律|回应",
     "keys": "和声|弦乐|和弦",
@@ -87,7 +88,7 @@ def directives(text, form, *, intent=None):
         return constraints
 
     # Version 1 replay keeps the original text parser.
-    for r, alias in ALIASES.items():
+    for r, alias in _LEGACY_ALIASES.items():
         who = f"(?:{alias})"
         if re.search(f"(?:不要|去掉|不用|全曲无){who}", text):
             set_rule(r, 0, length, False)

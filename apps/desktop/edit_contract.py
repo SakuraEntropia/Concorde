@@ -5,6 +5,7 @@ from dataclasses import dataclass, asdict, replace
 from copy import deepcopy
 from fractions import Fraction
 from session import ROLES
+import music_keywords as keywords
 
 NUM = r"[0-9零一二两三四五六七八九十]+"
 TRACK_NAMES = {
@@ -180,11 +181,11 @@ def from_request(text):
     extra = re.search(rf"(?:续写|再写|接着写|延长)({NUM})小节", q)
     if total is None and first and extra:
         total = first + number(extra[1])
-    fill = bool(re.search(r"写满|填满", q)) and not re.search(
+    fill = bool(re.search(keywords.FILL, q)) and not re.search(
         r"休止|留白|静默|空出|静音|空一|不发声", q
     )
     banned = set()
-    no_drums = r"(?:无|没有|不要|别|不|禁用|去掉|移除|禁止)(?:加|用|要|加入|任何|出现|再|有|打)*鼓|no\s*drums?"
+    no_drums = rf"{keywords.MUTE}(?:{keywords.ALIASES['drums']})"
     intro = 0
     for part in re.split(r"[，。；,;]", q):
         if not re.search(no_drums, part, re.I):
@@ -194,14 +195,14 @@ def from_request(text):
             intro = max(intro, number(early[1]))
         elif not re.search(r"第.+小节|前奏|尾声|主歌|副歌", part):
             banned.add("drums")
-    if re.search(r"只(?:要|用|留|许)鼓(?:组|点)?(?:[，。；,]|$)", q):
+    if re.search(keywords.ONLY_DRUMS, q):
         banned.update(set(ROLES) - {"drums"})
     if re.search(
         r"(?:^|只许|只要|只用|仅用|写一首|全曲|全程|[，。；,]|(?<!前)(?<!第)[0-9〇一二三四五六七八九十]小节的?)钢琴独奏(?:[，。；,]|$)",
         q,
     ):
         banned.update(set(ROLES) - {"upper", "keys"})
-    single = bool(re.search(r"只(?:给|要|留|写|用)一条(?:主)?旋律|全曲单声部", q))
+    single = bool(re.search(keywords.SINGLE_LINE, q))
     if single:
         banned.add("drums")
     return Contract(
@@ -209,11 +210,7 @@ def from_request(text):
         first,
         tuple(sorted(banned)),
         single,
-        bool(re.search(
-            r"(?<![不别勿])(?<!不要)(?<!无需)(?<!不用)(?<!不必)保留(?:原来的|原有的?)?"
-            r"(?:主旋律|旋律(?=$|[，。；,;！？!?]|并|再|加|生成|编配|不变|原样|只改|重写|修改))"
-            r"|主旋律(?:完全)?不变", q,
-        )),
+        bool(re.search(keywords.KEEP_LEAD, q)),
         intro,
         fill,
     )

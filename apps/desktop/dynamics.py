@@ -5,14 +5,10 @@ import re
 
 from session import RequestIssue
 import automation
+from music_keywords import PRESETS
+
 
 DEFAULT = dict(curve=[], take=0, density=50, light=50, space=50, timing=0)
-PRESETS = {
-    "渐强": [15, 25, 58, 80, 96],
-    "渐弱": [96, 80, 58, 25, 15],
-    "先扬后抑": [26, 61, 98, 62, 16],
-    "两次起伏": [18, 84, 28, 98, 34],
-}
 
 
 def clamp(x, a=0, b=100):
