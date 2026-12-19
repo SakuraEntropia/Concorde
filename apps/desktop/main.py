@@ -29,6 +29,7 @@ from session import ROLES as NAMES, RequestIssue
 from arrangement import demo, LABELS as TRACKS, scope
 from file_menu import FileMenu, blank_score
 import harness_replay
+import scene_suggestions
 from viewport import Roll, clamp
 from performance import PPQ
 
@@ -150,6 +151,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.tempo_log = {}
         self.pending_block = None
         self.pending_suggestion = False
+        self.pending_intent = None
+        self.selected_suggestions = set()
+        self.marker_page = 0
         self.cancel_cloud = None
         self.history = ""
         self.entry = tk.Text(
@@ -267,7 +271,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
     def open_scene(self, event=None):
         from scene_studio import SceneWindow
 
-        if self.busy or self.preview or self.pending_block or self.control:
+        if self.pending_intent or self.busy or self.preview or self.pending_block or self.control:
             self.status = "请先处理当前改稿并回到整曲，再打开卡点配乐"
             self.draw()
             return
@@ -455,8 +459,17 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 name = f"{part['startQN'] // 4 + 1:02}  {name}"
             if len(name) * 11 > width - 6:
                 name = name[: max(1, int((width - 8) / 11))] if width >= 20 else ""
-            self.txt(x + 4, 68, name, INK, 11, True)
+            self.txt(x + 4, 62, name, INK, 11, True)
             self.rect(x, 55, 1, self.divider - 55, EDGE)
+        # Keep time on its own baseline, thinning ticks for longer arrangements.
+        bpm = self.active_bpm()
+        stride = 4
+        while stride * w < 34:
+            stride *= 2
+        for beat in range(0, active["lengthQN"], stride):
+            if (active["lengthQN"] - beat) * w >= 32:
+                minutes, seconds = divmod(round(beat * 60 / bpm), 60)
+                self.txt(L + 4 + beat * w, 75, f"{minutes:02}:{seconds:02}", MUTED, 9, mono=True)
         for j, r in enumerate(NAMES):
             h = self.lane_height
             y = 83 + j * h
@@ -589,12 +602,16 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             )
         for widget in (self.seed_button, self.example_button, self.suggestion):
             widget.place_forget()
-        if not self.turns or self.preview or self.offline:
+        if self.pending_intent and self.entry.get("1.0", "end-1c") != self.pending_intent.raw_text:
+            # A project change can clear the entry while the confirmation is open.
+            self.pending_intent = None
+            self.selected_suggestions.clear()
+        if not self.turns or self.preview or self.offline or self.pending_intent:
             self.transcript.place_forget()
             self.scroll_chat.place_forget()
         if not self.turns and self.rendered_turns:
             self.update_transcript()
-        if self.preview or self.busy:
+        if self.preview or self.busy or self.pending_intent:
             self.submit.place_forget()
             self.scroll_input.place_forget()
         if self.preview:
@@ -675,6 +692,10 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.txt(
                 S + 18, H - 63, "Esc 放弃    ·    " + MOD + "↵ 采纳 B 版", MUTED, 11
             )
+        elif self.pending_intent:
+            self.keep.place_forget()
+            self.drop.place_forget()
+            self.draw_intent_card(S + 18, P - 36, H)
         else:
             self.keep.place_forget()
             self.drop.place_forget()
@@ -789,7 +810,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                     anchor="nw",
                     width=P - 36,
                 )
-        if self.preview:
+        if self.preview or self.pending_intent:
             self.entry.place_forget()
         elif self.busy:
             self.entry.place_forget()
@@ -800,7 +821,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 y += 53
                 boxh -= 53
             self.rect(x, y, boxw, boxh, UP, MINT if self.inline else "#484e57", 10)
-            pad = 24 if self.pending_block else 0
+            # Reserve a separate row, leaving all three existing send controls in place.
+            pad = 24
+            self.button(
+                x + boxw - (164 if self.pending_block else 87), y + 5, 76, 24,
+                "拆解建议", self.open_intent_card, DARK[1], MINT, 12,
+            )
             if self.pending_block:
                 count = len(self.pending_block[0])
                 self.txt(
@@ -818,6 +844,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                 self.button(
                     x + boxw - 85, y + 5, 76, 24, "回到整曲", self.all, UP, MINT, 11
                 )
+            else:
+                self.txt(x + 13, y + 17, "音乐要求", MUTED, 11, True)
             self.entry.place(
                 x=x + 13, y=y + 14 + pad, width=boxw - 40, height=boxh - 76 - pad
             )
@@ -882,6 +910,91 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             L, self.top - 23, L, bot, fill="#f0f1f5", width=1
         )
         self.update_head()
+
+    def open_intent_card(self):
+        if self.busy or self.preview or self.pending_intent:
+            return
+        if self.control or self.pending_block:
+            self.status = "拆解建议仅适用于整曲，请回到整曲并将控制滑块调到普通"
+            self.draw()
+            return
+        text = self.entry.get("1.0", "end-1c")
+        try:
+            analysis = scene_suggestions.analyze(text, self.genre, self.active_bpm())
+        except RequestIssue as exc:
+            self.status = str(exc)
+            self.draw()
+            return
+        self.pending_intent = analysis
+        self.selected_suggestions = {s.id for s in analysis.suggestions if s.default_selected}
+        self.marker_page = 0
+        self.status = "勾选编配建议，按 Esc 返回修改"
+        self.c.focus_set()
+        self.draw()
+
+    def toggle_suggestion(self, sid):
+        if self.pending_intent and any(s.id == sid for s in self.pending_intent.suggestions):
+            self.selected_suggestions.symmetric_difference_update({sid})
+            self.draw()
+
+    def confirm_intent_card(self):
+        analysis = self.pending_intent
+        if not analysis or self.busy or self.preview:
+            return
+        try:
+            merged, _note = scene_suggestions.apply(analysis, self.selected_suggestions)
+        except RequestIssue as exc:
+            self.status = str(exc)
+            self.draw()
+            return
+        self.pending_intent = None
+        self.selected_suggestions.clear()
+        self.status = "已确认编配建议"
+        self.draw()
+        self.send(analysis.raw_text, intent=merged)
+
+    def cancel_intent_card(self):
+        self.pending_intent = None
+        self.selected_suggestions.clear()
+        self.status = "已返回修改"
+        self.draw()
+        self.entry.focus_set()
+
+    def draw_intent_card(self, x, width, height):
+        analysis = self.pending_intent
+        self.txt(x, 186, "意图拆解 · 勾选后生成", INK, 16, True)
+        count = len(analysis.time_markers)
+        tags = analysis.summary_tags
+        self.txt(x, 215, "   ·   ".join(tags[:len(tags) - count]), MINT, 12, True)
+        if count > 4:
+            pages = (count + 3) // 4
+
+            def next_page():
+                self.marker_page = (self.marker_page + 1) % pages
+                self.draw()
+
+            self.button(x + width - 74, 203, 74, 24, f"{self.marker_page + 1}/{pages}  ›",
+                        next_page, UP, MINT, 11)
+        start = len(tags) - count + self.marker_page * 4
+        for i, tag in enumerate(tags[start:start + 4]):
+            self.txt(x + (i % 2) * width / 2, 241 + (i // 2) * 20, tag, MUTED, 11)
+
+        y = 237 + 20 * min(2, (count + 1) // 2)
+        bottom = height - 82
+        step = min(79, (bottom - y - 12) // len(analysis.suggestions))
+        for card in analysis.suggestions:
+            selected = card.id in self.selected_suggestions
+            color = MINT if selected else MUTED
+            h = step - 7
+            self.rect(x, y, width, h, DARK[1] if selected else UP, color if selected else EDGE, 7)
+            self.txt(x + 12, y + h / 2, "☑" if selected else "☐", color, 17)
+            self.txt(x + 40, y + h / 2 - 10, card.label, INK, 13, True)
+            self.txt(x + 40, y + h / 2 + 10, card.theory_tag, color, 11)
+            self.buttons.append((x, y, x + width, y + h, lambda sid=card.id: self.toggle_suggestion(sid)))
+            y += step
+        half = (width - 8) / 2
+        self.button(x, bottom, half, 38, "返回修改", self.cancel_intent_card)
+        self.button(x + half + 8, bottom, half, 38, "按此方案生成", self.confirm_intent_card, MINT, BG)
 
     @property
     def lane_height(self):
@@ -1161,6 +1274,8 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             fn()
             return
         self.c.focus_set()
+        if self.pending_intent and e.x >= self.split:
+            return
         if self.inline:
             self.pending_block = None
             self.inline = False
@@ -1330,6 +1445,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         return {n[0] for n in rows}, (a, b)
 
     def focus(self):
+        if self.pending_intent:
+            self.cancel_intent_card()
+            return
         if not self.preview and not self.busy:
             if not self.offline:
                 try:
@@ -1351,7 +1469,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.entry.see("insert")
 
     def choose_genre(self):
-        if self.busy or self.preview:
+        if self.busy or self.preview or self.pending_intent:
             return
         menu = tk.Menu(self.root, tearoff=False)
         for g in GENRES:
@@ -1802,6 +1920,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.commit(candidate, self.message, rack, bpm=bpm)
 
     def cancel(self):
+        if self.pending_intent:
+            self.cancel_intent_card()
+            return
         if self.pending_lane is not None:
             self.pending_lane = self.drag = None
             self.draw()
@@ -1852,7 +1973,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.commit(score, "已平衡音量与声场 · 可撤销")
 
     def tempo(self, k):
-        if self.busy or self.preview:
+        if self.busy or self.preview or self.pending_intent:
             self.status = "请先处理当前改稿再调节速度"
             self.draw()
             return
