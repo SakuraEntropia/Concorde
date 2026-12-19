@@ -194,7 +194,8 @@ class Document:
         active = [i for i in self.items if i.decision.status == "accepted"]
         # An edited inference is a user choice. Unedited inferences yield to it.
         def inferred(item):
-            return item.source == "inferred" and item.decision.edit is None
+            return (item.source == "inferred" and item.decision.edit is None
+                    and not item.decision.locked)
 
         values = {}
         lists = {k: set() for k in ("cues", "techniques", "forbidden")}

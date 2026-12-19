@@ -48,6 +48,10 @@ def smoke():
     def widget_click(button):
         root.update()
         x, y = button.winfo_width() // 2, button.winfo_height() // 2
+        # Avoid desktop overlays that obscure the bottom-right of wide windows.
+        if root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y) is None:
+            root.geometry(f"-{max(0, root.winfo_screenwidth() - 1050)}+0")
+            root.update()
         assert (
             root.winfo_containing(button.winfo_rootx() + x, button.winfo_rooty() + y)
             == button

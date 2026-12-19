@@ -1,6 +1,6 @@
 # 整曲语义意图（P2.0）
 
-[semantic_intent.py](semantic_intent.py) 提供本地分析、编辑和整曲生成入口。现有面板和不带 `--semantic` 的命令仍使用 `concorde.intent/1`。以下命令只生成本地文件，不需要配置模型。请在仓库根目录运行，输出文件名需尚未使用。
+[semantic_intent.py](semantic_intent.py) 提供本地分析、编辑和整曲生成入口。右侧 [Composer](composer.py) 使用语义草稿，直接生成和不带 `--semantic` 的解析命令仍使用 `concorde.intent/1`。桌面端的 `composer.analyze` 会额外保留从原文消失的锁定项。锁定已采纳的推断后，冲突要求须由用户处理。以下命令只生成本地文件，不需要配置模型。请在仓库根目录运行，输出文件名需尚未使用。
 
 ~~~sh
 python apps/desktop/harness_replay.py intent "我想写一段有点孤独的雨夜音乐，钢琴开头，后面慢慢加入弦乐，最后变得震撼。" --semantic --suggest "分解和弦" -o rain.intent.json

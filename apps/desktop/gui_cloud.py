@@ -73,7 +73,7 @@ def smoke():
         desk.select_track(0)
         panel.score_code(desk)
         area = get(
-            lambda x: isinstance(x, tk.Text) and x not in (desk.entry, desk.transcript)
+            lambda x: isinstance(x, tk.Text) and x.winfo_toplevel() != root
         )
         area.tag_add("sel", "1.0", "2.0")
         prompt = get(lambda x: isinstance(x, ttk.Entry))

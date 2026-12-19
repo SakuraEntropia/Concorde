@@ -5,6 +5,8 @@ import threading
 from queue import SimpleQueue
 import deepseek
 import cloud_panel
+import composer
+import semantic_intent
 import time
 import tempfile
 import tkinter as tk
@@ -185,6 +187,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.scroll_input = ttk.Scrollbar(root, command=self.entry.yview)
         self.entry.configure(yscrollcommand=self.scroll_input.set)
         self.rendered_turns = ()
+        self.composer = composer.Composer(self)
 
         def text_undo(redo=False):
             try:
@@ -197,8 +200,17 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.entry.bind(f"<{modifier}-z>", lambda _: text_undo())
         self.entry.bind(f"<{modifier}-Shift-Z>", lambda _: text_undo(True))
         self.entry.bind(f"<{modifier}-y>", lambda _: text_undo(True))
-        self.entry.bind(f"<{modifier}-Return>", lambda _: (self.send(), "break")[1])
-        self.entry.bind("<Return>", lambda e: (self.send(), "break")[1])
+
+        def enter(event):
+            if self.composer.visible:
+                self.composer.analyze()
+            else:
+                self.send()
+            return "break"
+
+        self.entry.bind(f"<{modifier}-Return>", enter)
+        self.entry.bind("<Return>", enter)
+        self.entry.bind("<Tab>", lambda e: (e.widget.tk_focusNext().focus_set(), "break")[1])
         self.entry.bind(
             "<Shift-Return>",
             lambda e: (self.entry.insert("insert", chr(10)), "break")[1],
@@ -226,12 +238,12 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             )
         root.bind("<" + mod + "-Shift-Z>", lambda e: self.undo(True))
         c.bind("<Shift-space>", lambda e: (self.play(True), "break")[1])
-        root.bind("<space>", lambda e: self.play() if e.widget != self.entry else None)
+        root.bind("<space>", lambda e: self.play() if e.widget in (root, c) else None)
         root.bind(
-            "<Up>", lambda e: self.transpose(1) if e.widget != self.entry else None
+            "<Up>", lambda e: self.transpose(1) if e.widget in (root, c) else None
         )
         root.bind(
-            "<Down>", lambda e: self.transpose(-1) if e.widget != self.entry else None
+            "<Down>", lambda e: self.transpose(-1) if e.widget in (root, c) else None
         )
         for key, fn in [
             ("k", self.focus),
@@ -349,7 +361,6 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.sidebar = P = min(460, max(305, min(W - 710, round(W * 0.32))))
         self.split = S = W - P
         self.slider_width = P - 48
-        half = (P - 44) / 2
         self.left = L = 145
         self.w = w = (S - L) / self.doc["lengthQN"]
         self.height = H
@@ -491,8 +502,14 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.rect(0, y + h - 1, S, 1, EDGE)
         self.draw_automation()
         self.draw_roll(active, role, color, W, H)
+        if not self.composer.layout(S, P, H):
+            self.draw_composer(W, H, S, P, role)
+        self.draw_footer(W, H, S, L, active)
+
+    def draw_composer(self, W, H, S, P, role):
+        c = self.c
+        half = (P - 44) / 2
         a, b = self.span
-        top, bot = self.top, self.bottom
         self.rect(S, 55, P, H - 79, PANEL)
         self.rect(S, 55, 1, H - 79, EDGE)
         self.txt(S + 18, 79, "✦", MINT, 19)
@@ -781,15 +798,18 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
                     x + boxw - 85, y + 5, 76, 24, "回到整曲", self.all, UP, MINT, 11
                 )
             self.entry.place(
+                in_=self.root, relwidth=0,
                 x=x + 13, y=y + 14 + pad, width=boxw - 40, height=boxh - 76 - pad
             )
             self.scroll_input.place(
+                in_=self.root, relx=0,
                 x=x + boxw - 22, y=y + 14 + pad, width=14, height=boxh - 76 - pad
             )
+            whole = not self.control and not self.pending_block
             self.button(
                 x + 8,
                 y + boxh - 46,
-                122,
+                80 if whole else 122,
                 32,
                 (
                     ("●  快速" if self.cloud.model == deepseek.MODELS[0] else "●  专业")
@@ -804,10 +824,18 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             label = (
                 ("改选区" if self.pending_block[0] else "写入选区")
                 if self.pending_block
-                else ("改写" if self.control else "发送整曲")
+                else ("改写" if self.control else "直接生成")
             )
+            if whole:
+                draft = self.composer
+                title = "查看锁定" if draft.locked else ("查看草稿" if draft.doc else "分析意图")
+                draft.open_button.configure(text=title)
+                draft.open_button.place(x=x+92, y=y+boxh-48, width=boxw-208, height=35)
             self.submit.configure(text=label + "  ↑")
             self.submit.place(x=x + boxw - 112, y=y + boxh - 48, width=100, height=35)
+
+    def draw_footer(self, W, H, S, L, active):
+        c, bot = self.c, self.bottom
         self.rect(0, H - 24, W, 24, "#202328")
         self.txt(12, H - 12, "●   " + self.status, MINT, 11)
         self.txt(
@@ -1516,7 +1544,13 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             return
         # The ruler selects playback. Only an explicit block narrows ordinary chat.
         value = (text if text is not None else self.entry.get("1.0", "end-1c")).strip()
-        if not value and shape is None:
+        semantic = isinstance(intent, semantic_intent.Document)
+        if not self.control and not (block or self.pending_block) and self.composer.locked and not semantic:
+            self.composer.open()
+            self.status = "已有锁定要求，请按确认意图生成，或先解锁再直接生成"
+            self.draw()
+            return
+        if not value and shape is None and not semantic:
             self.status = "先输入音乐要求"
             self.entry.focus_set()
             self.draw()
@@ -1533,7 +1567,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             self.draw()
             return
         self.pending_block = None
-        self.history = value
+        self.history = intent.compile().request if semantic else value
         if (
             not self.control
             and not self.history
@@ -1561,7 +1595,7 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
             block[1] if block else self.span,
             self.modern,
             self.control,
-            intent.genre if intent is not None else self.genre,
+            self.genre if intent is None or semantic else intent.genre,
             self.bpm,
             self.cancel_cloud,
             block[0] if block else None,
@@ -1701,6 +1735,9 @@ class Desk(Piano, FileMenu, curve_editor.CurveLane, automation.AutomationLane):
         self.commit(candidate, self.message, rack, bpm=bpm)
 
     def cancel(self):
+        if self.composer.visible:
+            self.composer.hide()
+            return
         if self.pending_lane is not None:
             self.pending_lane = self.drag = None
             self.draw()
